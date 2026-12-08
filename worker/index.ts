@@ -1,10 +1,20 @@
 import { cities, defaultCity } from "../src/shared/cities";
 import type { City } from "../src/shared/cities";
-import { rowsToFeatureCollection, type Binding, type WikidataRow } from "./features";
+import orleansHistory from "./data/orleans-history.json";
+import {
+  curatedEventsToFeatures,
+  mergeEventFeatures,
+  wikidataEventsToFeatures,
+  type CuratedEvent,
+} from "./events";
+import { rowsToFeatureCollection, type PlacesCollection, type WikidataRow } from "./features";
+import { eventsQuery } from "./eventsQuery";
+import { getNews, refreshNews } from "./newsService";
 import { placesQuery } from "./query";
 
 interface Env {
   ASSETS: Fetcher;
+  NEWS: KVNamespace;
 }
 
 interface WikidataResponse {
@@ -21,8 +31,12 @@ interface WikipediaResponse {
 }
 
 const CACHE_TTL = 86_400;
+const PLACES_CACHE_VERSION = "history-news-v1";
 const WIKIDATA_USER_AGENT =
   "CityStoriesMap/0.1 (https://github.com/Meteliza/city-stories-map; qmuooo@gmail.com)";
+const curatedHistory: Record<string, CuratedEvent[]> = {
+  orleans: orleansHistory as CuratedEvent[],
+};
 
 function jsonResponse(data: unknown, status = 200, headers?: HeadersInit): Response {
   return new Response(JSON.stringify(data), {
@@ -62,35 +76,77 @@ function cityFor(requestUrl: URL): City | undefined {
   return cities[cityId];
 }
 
+async function queryWikidata(query: string): Promise<WikidataRow[]> {
+  const endpoint = new URL("https://query.wikidata.org/sparql");
+  endpoint.searchParams.set("query", query);
+  const upstream = await fetch(endpoint, {
+    headers: {
+      Accept: "application/sparql-results+json",
+      "User-Agent": WIKIDATA_USER_AGENT,
+    },
+  });
+  if (!upstream.ok) throw new Error(`Wikidata returned HTTP ${upstream.status}`);
+
+  const result = (await upstream.json()) as WikidataResponse;
+  return result.results?.bindings ?? [];
+}
+
+async function loadPlacesData(city: City): Promise<PlacesCollection> {
+  const placesSparql = placesQuery
+    .replaceAll("{{LON}}", String(city.center.lon))
+    .replaceAll("{{LAT}}", String(city.center.lat))
+    .replaceAll("{{RADIUS_KM}}", String(city.radiusKm));
+  const eventsSparql = eventsQuery.replaceAll("{{CITY_QID}}", city.wikidataId);
+  const [placesResult, eventsResult] = await Promise.allSettled([
+    queryWikidata(placesSparql),
+    queryWikidata(eventsSparql),
+  ]);
+  if (placesResult.status === "rejected") throw placesResult.reason;
+
+  const placeFeatures = rowsToFeatureCollection(placesResult.value);
+  const wikidataEvents =
+    eventsResult.status === "fulfilled"
+      ? wikidataEventsToFeatures(eventsResult.value, city)
+      : [];
+  const curatedEvents = curatedEventsToFeatures(curatedHistory[city.id] ?? []);
+  return mergeEventFeatures(placeFeatures, wikidataEvents, curatedEvents);
+}
+
+async function getPlacesData(city: City): Promise<PlacesCollection> {
+  const query = new URLSearchParams({ city: city.id, version: PLACES_CACHE_VERSION });
+  const request = new Request(cacheKey("/api/places", query));
+  const response = await cached(request, query, () => loadPlacesData(city));
+  return (await response.json()) as PlacesCollection;
+}
+
 async function places(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const city = cityFor(url);
   if (!city) return jsonResponse({ error: "Unknown city" }, 404, { "Cache-Control": "no-store" });
 
-  const key = new URLSearchParams({ city: city.id });
+  const key = new URLSearchParams({ city: city.id, version: PLACES_CACHE_VERSION });
   try {
-    return await cached(request, key, async () => {
-      const query = placesQuery
-        .replaceAll("{{LON}}", String(city.center.lon))
-        .replaceAll("{{LAT}}", String(city.center.lat))
-        .replaceAll("{{RADIUS_KM}}", String(city.radiusKm));
-      const endpoint = new URL("https://query.wikidata.org/sparql");
-      endpoint.searchParams.set("query", query);
-      const upstream = await fetch(endpoint, {
-        headers: {
-          Accept: "application/sparql-results+json",
-          "User-Agent": WIKIDATA_USER_AGENT,
-        },
-      });
-      if (!upstream.ok) throw new Error(`Wikidata returned HTTP ${upstream.status}`);
-
-      const result = (await upstream.json()) as WikidataResponse;
-      const rows = (result.results?.bindings ?? []).map((binding) => binding as Record<string, Binding>);
-      return rowsToFeatureCollection(rows);
-    });
+    return await cached(request, key, () => loadPlacesData(city));
   } catch (error) {
     return jsonResponse(
       { error: error instanceof Error ? error.message : "Unable to load places" },
+      502,
+      { "Cache-Control": "no-store" },
+    );
+  }
+}
+
+async function news(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const city = cityFor(url);
+  if (!city) return jsonResponse({ error: "Unknown city" }, 404, { "Cache-Control": "no-store" });
+
+  try {
+    const collection = await getNews(city, env.NEWS, () => getPlacesData(city));
+    return jsonResponse(collection, 200, { "Cache-Control": "public, max-age=600" });
+  } catch (error) {
+    return jsonResponse(
+      { error: error instanceof Error ? error.message : "Unable to load news" },
       502,
       { "Cache-Control": "no-store" },
     );
@@ -142,9 +198,16 @@ export default {
         return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET" });
       }
       if (url.pathname === "/api/places") return places(request);
+      if (url.pathname === "/api/news") return news(request, env);
       if (url.pathname === "/api/summary") return summary(request);
       return jsonResponse({ error: "Not found" }, 404, { "Cache-Control": "no-store" });
     }
     return env.ASSETS.fetch(request);
+  },
+  scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+    const refreshes = Object.values(cities)
+      .filter((city) => city.newsFeeds.length > 0)
+      .map((city) => refreshNews(city, env.NEWS, () => getPlacesData(city)));
+    ctx.waitUntil(Promise.allSettled(refreshes));
   },
 };

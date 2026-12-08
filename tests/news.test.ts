@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+import { cities } from "../src/shared/cities";
+import {
+  extractLocation,
+  parseRss,
+  truncateSummary,
+  type CommuneGazetteerEntry,
+  type LocationGazetteers,
+  type RssItem,
+} from "../worker/news";
+
+const orleansCommune: CommuneGazetteerEntry = {
+  nom: "Orléans",
+  code: "45234",
+  centre: { type: "Point", coordinates: [1.9093, 47.9029] },
+};
+const olivetCommune: CommuneGazetteerEntry = {
+  nom: "Olivet",
+  code: "45232",
+  centre: { type: "Point", coordinates: [1.87, 47.86] },
+};
+
+function gazetteers(
+  communes: CommuneGazetteerEntry[] = [orleansCommune, olivetCommune],
+  landmarks: LocationGazetteers["landmarks"] = [],
+): LocationGazetteers {
+  return { city: cities.orleans, communes, landmarks };
+}
+
+function item(title: string, link = "https://example.test/article"): RssItem {
+  return { title, link, pubDate: "2025-01-01T12:00:00.000Z", description: "" };
+}
+
+describe("RSS parsing", () => {
+  it("decodes CDATA and entities, strips description HTML, and normalizes pubDate", () => {
+    const result = parseRss(`<rss><channel><item>
+      <title><![CDATA[Le centre &amp; la ville]]></title>
+      <link>https://example.test/article?a=1&amp;b=2</link>
+      <pubDate>Tue, 05 Nov 2024 06:00:00 GMT</pubDate>
+      <description><![CDATA[<p>Une &eacute;cole&nbsp;ouvre &#x1F3EB;.</p>]]></description>
+    </item></channel></rss>`);
+
+    expect(result).toEqual([
+      {
+        title: "Le centre & la ville",
+        link: "https://example.test/article?a=1&b=2",
+        pubDate: "2024-11-05T06:00:00.000Z",
+        description: "Une école ouvre 🏫.",
+      },
+    ]);
+  });
+
+  it("limits RSS excerpts to 280 characters with an ellipsis", () => {
+    const result = truncateSummary("x".repeat(281));
+    expect(result).toHaveLength(280);
+    expect(result.endsWith("…")).toBe(true);
+  });
+});
+
+describe("news location extraction", () => {
+  it("geocodes quartier Saint-Marceau street candidates", async () => {
+    const candidates: string[] = [];
+    const result = await extractLocation(
+      item("Travaux au quartier Saint-Marceau"),
+      gazetteers(),
+      async (candidate) => {
+        candidates.push(candidate);
+        return {
+          lat: 47.89,
+          lon: 1.91,
+          score: 0.8,
+          postcode: "45100",
+          name: "Quartier Saint-Marceau",
+        };
+      },
+    );
+
+    expect(candidates).toEqual(["quartier Saint-Marceau"]);
+    expect(result).toMatchObject({ name: "Quartier Saint-Marceau", precision: "street" });
+  });
+
+  it("matches apostrophe street candidates such as rue d’Illiers", async () => {
+    const candidates: string[] = [];
+    const result = await extractLocation(
+      item("Fermeture temporaire de la rue d’Illiers"),
+      gazetteers(),
+      async (candidate) => {
+        candidates.push(candidate);
+        return { lat: 47.9, lon: 1.91, score: 0.9, postcode: "45000" };
+      },
+    );
+
+    expect(candidates).toEqual(["rue d’Illiers"]);
+    expect(result?.precision).toBe("street");
+  });
+
+  it("rejects a BAN result outside department 45 and falls through", async () => {
+    const result = await extractLocation(
+      item("La rue Édouard Vaillant à Tours"),
+      gazetteers(),
+      async () => ({
+        lat: 47.9029,
+        lon: 1.9093,
+        score: 0.9,
+        postcode: "37000",
+      }),
+    );
+
+    expect(result).toBeUndefined();
+  });
+
+  it("selects the longest whole-word landmark match", async () => {
+    const result = await extractLocation(
+      item("Réfection de la statue équestre de Jeanne d'Arc"),
+      gazetteers(undefined, [
+        { title: "Jeanne d'Arc", lat: 47.9, lon: 1.9 },
+        { title: "statue équestre de Jeanne d'Arc", lat: 47.91, lon: 1.92 },
+      ]),
+    );
+
+    expect(result).toMatchObject({
+      name: "statue équestre de Jeanne d'Arc",
+      lat: 47.91,
+      precision: "landmark",
+    });
+  });
+
+  it("prefers a non-city commune when several commune names match", async () => {
+    const result = await extractLocation(
+      item("Le gymnase d'Olivet accueille les visiteurs d'Orléans"),
+      gazetteers(),
+    );
+
+    expect(result).toMatchObject({ name: "Olivet", precision: "commune" });
+  });
+
+  it("matches a commune from a URL slug", async () => {
+    const dampierre: CommuneGazetteerEntry = {
+      nom: "Dampierre-en-Burly",
+      code: "45123",
+      centre: { type: "Point", coordinates: [1.9093, 47.9029] },
+    };
+    const result = await extractLocation(
+      item("Actualité locale", "https://example.test/loiret-45/dampierre-en-burly/article"),
+      gazetteers([dampierre]),
+    );
+
+    expect(result).toMatchObject({ name: "Dampierre-en-Burly", precision: "commune" });
+  });
+
+  it("drops items with no match", async () => {
+    const result = await extractLocation(item("Une annonce sans lieu"), gazetteers());
+    expect(result).toBeUndefined();
+  });
+});

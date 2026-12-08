@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Explore the places, heritage, and events that tell Orléans' story."
+      content="Explore Orléans through its history, heritage, and today's local news."
     />
     <meta name="theme-color" content="#f7f5f0" />
     <title>Orléans — Stories Around You</title>
@@ -14,9 +14,9 @@
     <main id="app">
       <div id="map" aria-label="Interactive map of stories around Orléans"></div>
       <section class="map-panel" aria-label="Map controls">
-        <p class="eyebrow">A city, told through its places</p>
+        <p class="eyebrow">A city, told through its stories</p>
         <h1>Orléans <span>— stories around you</span></h1>
-        <p class="panel-intro">Explore the layers of history on every street.</p>
+        <p class="panel-intro">Explore local history and the news shaping Orléans today.</p>
         <p id="map-status" class="map-status" role="status">Finding stories…</p>
         <fieldset class="category-filters">
           <legend>Show stories</legend>
@@ -38,7 +38,19 @@
             <span>Places</span>
             <span class="category-count" data-count="place">—</span>
           </label>
+          <label class="category-option">
+            <input type="checkbox" name="category" value="news" checked />
+            <span class="category-swatch news-swatch"></span>
+            <span>News</span>
+            <span class="category-count" data-count="news">—</span>
+          </label>
         </fieldset>
+        <label class="news-period-label" for="news-period">News period</label>
+        <select id="news-period" class="news-period">
+          <option value="7">Last 7 days</option>
+          <option value="30" selected>Last 30 days</option>
+          <option value="all">All</option>
+        </select>
       </section>
       <aside id="story-panel" class="story-panel" aria-label="Story details" aria-hidden="true">
         <button id="close-story" class="close-story" type="button" aria-label="Close story">×</button>
@@ -52,17 +64,39 @@
           <p id="story-category" class="story-category"></p>
           <h2 id="story-title"></h2>
           <p id="story-year" class="story-year"></p>
+          <p id="story-location" class="story-location" hidden></p>
           <p id="story-description" class="story-description"></p>
           <p id="story-summary" class="story-summary" aria-live="polite" hidden></p>
           <nav class="story-links" aria-label="Story sources">
             <a id="wikipedia-link" target="_blank" rel="noopener noreferrer" hidden>Wikipedia ↗</a>
             <a id="wikidata-link" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>
+            <a id="news-link" target="_blank" rel="noopener noreferrer" hidden></a>
           </nav>
         </section>
       </aside>
+      <section id="timeline" class="timeline" aria-label="History year filter">
+        <div class="timeline-heading">
+          <strong>History timeline</strong>
+          <span id="year-range-label">—</span>
+        </div>
+        <div class="timeline-ranges">
+          <div id="timeline-track" class="timeline-track"></div>
+          <input id="year-start" type="range" aria-label="Earliest year" />
+          <input id="year-end" type="range" aria-label="Latest year" />
+        </div>
+        <div class="timeline-eras" aria-label="Timeline eras">
+          <button type="button" data-era="all" class="is-active">All</button>
+          <button type="button" data-era="antiquity">Antiquity</button>
+          <button type="button" data-era="middle-ages">Middle Ages</button>
+          <button type="button" data-era="early-modern">Early modern</button>
+          <button type="button" data-era="modern">Modern</button>
+          <button type="button" data-era="today">Today</button>
+        </div>
+      </section>
       <footer class="map-attribution">
-        Data © Wikidata (CC0) · Wikipedia (CC BY-SA)<br />
-        Map © OpenFreeMap / OpenStreetMap contributors (ODbL)
+        Data © Wikidata (CC0) · Wikipedia (CC BY-SA) · News: France 3 Centre-Val de Loire,
+        ici Orléans, Magcentre (headlines &amp; excerpts, linked to source)<br />
+        Geocoding: BAN / geo.api.gouv.fr (Etalab) · Map © OpenFreeMap / OpenStreetMap contributors (ODbL)
       </footer>
     </main>
     <script type="module" src="/src/main.ts"></script>
