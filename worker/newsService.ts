@@ -56,6 +56,8 @@ interface BanFeature {
 export interface RefreshNewsOptions {
   nlpUrl?: string;
   nominatimUrl?: string;
+  nominatimMinIntervalMs?: string;
+  nominatimMaxLookups?: string;
   retentionDays?: string;
   maxItems?: string;
 }
@@ -175,8 +177,12 @@ function makeNominatimGeocoder(
   city: City,
   kv: KVNamespace,
   baseUrl: string,
+  minIntervalMsOption: string | undefined,
+  maxLookupsOption: string | undefined,
 ): (name: string, commune?: string) => Promise<PlaceGeocodeResult | undefined> {
   const requests = new Map<string, Promise<PlaceGeocodeResult | undefined>>();
+  const minIntervalMs = positiveInteger(minIntervalMsOption, 15_000);
+  const maxLookups = positiveInteger(maxLookupsOption, 10);
   let callCount = 0;
   let lastRequestAt = 0;
   let requestQueue = Promise.resolve();
@@ -191,11 +197,11 @@ function makeNominatimGeocoder(
     const operation = (async () => {
       const cached = await kv.get<CachedPlaceGeocode>(key, "json");
       if (cached) return cached.result ?? undefined;
-      if (callCount >= 40) return undefined;
+      if (callCount >= maxLookups) return undefined;
       callCount += 1;
 
       const scheduledRequest = requestQueue.then(async () => {
-        const delay = lastRequestAt + 1100 - Date.now();
+        const delay = lastRequestAt + minIntervalMs - Date.now();
         if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
         lastRequestAt = Date.now();
       });
@@ -349,6 +355,8 @@ export async function refreshNews(
         city,
         kv,
         options.nominatimUrl ?? "https://nominatim.openstreetmap.org",
+        options.nominatimMinIntervalMs,
+        options.nominatimMaxLookups,
       )
     : undefined;
   const items = new Map<string, StoredNewsItem>(

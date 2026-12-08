@@ -49,10 +49,12 @@ Available environment variables:
 - `PORT`: app port, default `8080`.
 - `NLP_URL`: NLP service base URL; unset disables article fetching and entity extraction.
 - `NOMINATIM_URL`: geocoder base URL, default `https://nominatim.openstreetmap.org`; only used when `NLP_URL` is set.
+- `NOMINATIM_MIN_INTERVAL_MS`: minimum spacing between uncached Nominatim requests, default `15000`.
+- `NOMINATIM_MAX_LOOKUPS`: maximum uncached Nominatim requests per refresh, default `10`.
 - `NEWS_RETENTION_DAYS`: stored-news retention, default `60`.
 - `NEWS_MAX_ITEMS`: maximum stored items, default `500`.
 
-The public Nominatim service has a strict usage policy. Requests are serialized with at least 1.1 seconds between uncached lookups and capped at 40 per refresh; use your own Nominatim instance and set `NOMINATIM_URL` for higher-volume or production deployments.
+The public Nominatim usage policy restricts scripts run at regular intervals to four requests per minute. Requests are serialized with a 15-second default interval and capped at 10 uncached lookups per refresh. A self-hosted Nominatim instance can use a lower interval by setting `NOMINATIM_MIN_INTERVAL_MS`.
 
 ## Deploy
 

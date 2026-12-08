@@ -17,6 +17,8 @@ export interface Env {
   NEWS: KVNamespace;
   NLP_URL?: string;
   NOMINATIM_URL?: string;
+  NOMINATIM_MIN_INTERVAL_MS?: string;
+  NOMINATIM_MAX_LOOKUPS?: string;
   NEWS_RETENTION_DAYS?: string;
   NEWS_MAX_ITEMS?: string;
 }
@@ -46,6 +48,8 @@ function newsRefreshOptions(env: Env): RefreshNewsOptions {
   return {
     nlpUrl: env.NLP_URL,
     nominatimUrl: env.NOMINATIM_URL,
+    nominatimMinIntervalMs: env.NOMINATIM_MIN_INTERVAL_MS,
+    nominatimMaxLookups: env.NOMINATIM_MAX_LOOKUPS,
     retentionDays: env.NEWS_RETENTION_DAYS,
     maxItems: env.NEWS_MAX_ITEMS,
   };

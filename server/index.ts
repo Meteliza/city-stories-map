@@ -146,6 +146,8 @@ const env: Env = {
   NEWS: kv as unknown as KVNamespace,
   NLP_URL: process.env.NLP_URL,
   NOMINATIM_URL: process.env.NOMINATIM_URL,
+  NOMINATIM_MIN_INTERVAL_MS: process.env.NOMINATIM_MIN_INTERVAL_MS,
+  NOMINATIM_MAX_LOOKUPS: process.env.NOMINATIM_MAX_LOOKUPS,
   NEWS_RETENTION_DAYS: process.env.NEWS_RETENTION_DAYS,
   NEWS_MAX_ITEMS: process.env.NEWS_MAX_ITEMS,
 };
