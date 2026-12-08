@@ -554,11 +554,13 @@ export async function extractLocation(
   },
 ): Promise<{ name: string; lat: number; lon: number; precision: LocationPrecision } | undefined> {
   const text = `${item.title} ${item.description}`;
-  const communeMatches = matchingCommunes(item, gazetteers);
   const articleCommunes = extra ? matchingArticleCommunes(item, gazetteers) : [];
   const localArticleCommunes = articleCommunes.filter((commune) =>
     communeIsWithinNewsRadius(commune, gazetteers),
   );
+  if (extra && articleCommunes.length > 0 && localArticleCommunes.length === 0) return undefined;
+
+  const communeMatches = matchingCommunes(item, gazetteers);
   const scopeCommune = articleCommunes[0];
   const street = streetCandidate(text);
   if (street) {
@@ -600,8 +602,6 @@ export async function extractLocation(
   }
 
   if (extra) {
-    if (articleCommunes.length > 0 && localArticleCommunes.length === 0) return undefined;
-
     const communeNames = gazetteers.communes
       .filter(
         (commune) =>

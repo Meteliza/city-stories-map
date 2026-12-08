@@ -276,6 +276,17 @@ describe("news location extraction", () => {
     expect(geocodePlace).not.toHaveBeenCalled();
   });
 
+  it("rejects a distant-only story before matching a news alias", async () => {
+    const result = await extractLocation(
+      item("Amilly : un événement au Zénith", "https://ici.fr/amilly-un-evenement"),
+      gazetteers([orleansCommune, olivetCommune, amillyCommune]),
+      undefined,
+      { entities: [] },
+    );
+
+    expect(result).toBeUndefined();
+  });
+
   it("rejects a commune-scoped result in Orléans for a story about Amilly", async () => {
     const scopes: (string | undefined)[] = [];
     const result = await extractLocation(
