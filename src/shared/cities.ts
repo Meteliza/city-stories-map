@@ -44,6 +44,9 @@ export const cities: Record<string, City> = {
       "Sologne",
       "Beauce",
       "Val de Loire",
+      "Île-de-France",
+      "France",
+      "Forêt d'Orléans",
     ],
     newsLandmarks: [
       { names: ["CO'Met", "CO’Met"], lat: 47.871842, lon: 1.913896 },

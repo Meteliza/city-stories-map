@@ -9,12 +9,18 @@ import {
 } from "./events";
 import { rowsToFeatureCollection, type PlacesCollection, type WikidataRow } from "./features";
 import { eventsQuery } from "./eventsQuery";
-import { getNews, refreshNews } from "./newsService";
+import { getNews, refreshNews, type RefreshNewsOptions } from "./newsService";
 import { placesQuery } from "./query";
 
-interface Env {
+export interface Env {
   ASSETS: Fetcher;
   NEWS: KVNamespace;
+  NLP_URL?: string;
+  NOMINATIM_URL?: string;
+  NOMINATIM_MIN_INTERVAL_MS?: string;
+  NOMINATIM_MAX_LOOKUPS?: string;
+  NEWS_RETENTION_DAYS?: string;
+  NEWS_MAX_ITEMS?: string;
 }
 
 interface WikidataResponse {
@@ -37,6 +43,17 @@ const WIKIDATA_USER_AGENT =
 const curatedHistory: Record<string, CuratedEvent[]> = {
   orleans: orleansHistory as CuratedEvent[],
 };
+
+function newsRefreshOptions(env: Env): RefreshNewsOptions {
+  return {
+    nlpUrl: env.NLP_URL,
+    nominatimUrl: env.NOMINATIM_URL,
+    nominatimMinIntervalMs: env.NOMINATIM_MIN_INTERVAL_MS,
+    nominatimMaxLookups: env.NOMINATIM_MAX_LOOKUPS,
+    retentionDays: env.NEWS_RETENTION_DAYS,
+    maxItems: env.NEWS_MAX_ITEMS,
+  };
+}
 
 function jsonResponse(data: unknown, status = 200, headers?: HeadersInit): Response {
   return new Response(JSON.stringify(data), {
@@ -61,7 +78,7 @@ async function cached<T>(
   query: URLSearchParams,
   load: () => Promise<T>,
 ): Promise<Response> {
-  const cache = caches.default;
+  const cache = (caches as CacheStorage & { default: Cache }).default;
   const key = cacheKey(new URL(request.url).pathname, query);
   const existing = await cache.match(key);
   if (existing) return existing;
@@ -142,7 +159,12 @@ async function news(request: Request, env: Env): Promise<Response> {
   if (!city) return jsonResponse({ error: "Unknown city" }, 404, { "Cache-Control": "no-store" });
 
   try {
-    const collection = await getNews(city, env.NEWS, () => getPlacesData(city));
+    const collection = await getNews(
+      city,
+      env.NEWS,
+      () => getPlacesData(city),
+      newsRefreshOptions(env),
+    );
     return jsonResponse(collection, 200, { "Cache-Control": "public, max-age=600" });
   } catch (error) {
     return jsonResponse(
@@ -207,7 +229,7 @@ export default {
   scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
     const refreshes = Object.values(cities)
       .filter((city) => city.newsFeeds.length > 0)
-      .map((city) => refreshNews(city, env.NEWS, () => getPlacesData(city)));
+      .map((city) => refreshNews(city, env.NEWS, () => getPlacesData(city), newsRefreshOptions(env)));
     ctx.waitUntil(Promise.allSettled(refreshes));
   },
 };

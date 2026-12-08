@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cities } from "../src/shared/cities";
 import {
+  articleExcerpt,
   extractLocation,
   isAllowedFeedLink,
+  parseNominatimResult,
   parseRss,
+  placeEntityCandidates,
   truncateSummary,
   type CommuneGazetteerEntry,
   type LocationGazetteers,
@@ -19,6 +22,16 @@ const olivetCommune: CommuneGazetteerEntry = {
   nom: "Olivet",
   code: "45232",
   centre: { type: "Point", coordinates: [1.87, 47.86] },
+};
+const amillyCommune: CommuneGazetteerEntry = {
+  nom: "Amilly",
+  code: "45004",
+  centre: { type: "Point", coordinates: [2.7813, 47.9911] },
+};
+const saintJeanDeBrayeCommune: CommuneGazetteerEntry = {
+  nom: "Saint-Jean-de-Braye",
+  code: "45284",
+  centre: { type: "Point", coordinates: [1.9695, 47.9216] },
 };
 
 function gazetteers(
@@ -71,6 +84,46 @@ describe("RSS parsing", () => {
     expect(
       isAllowedFeedLink("https://franceinfo.fr.attacker.test/article", ["franceinfo.fr"]),
     ).toBe(false);
+  });
+});
+
+describe("article place extraction helpers", () => {
+  it("extracts long paragraphs from the first article and excludes navigation text", () => {
+    const navigation = "Bouteilles in the site navigation should never be selected. ".repeat(3);
+    const paragraph =
+      "Le Stade de La Source accueille les visiteurs &amp; propose des activités culturelles et sportives chaque semaine. ".repeat(
+        2,
+      );
+    const excerpt = articleExcerpt(
+      `<nav><p>${navigation}</p></nav><article><p><strong>${paragraph}</strong></p><p>Too short.</p></article>`,
+    );
+
+    expect(excerpt).toBe(paragraph.replaceAll("&amp;", "&").trim());
+    expect(articleExcerpt(`<p>${paragraph}</p>`)).toBe(paragraph.replaceAll("&amp;", "&").trim());
+  });
+
+  it("keeps only typed places and non-main-city communes from NLP entities", () => {
+    expect(
+      placeEntityCandidates(
+        [
+          "Bouteilles",
+          "Canon",
+          "Sciences\n\t\tSanté",
+          "Théâtre",
+          "Île-de-France",
+          "France",
+          "Forêt d'Orléans",
+          "Stade de La Source",
+          "stade de la source",
+          "Saint-Jean-de-Braye",
+        ],
+        ["Saint-Jean-de-Braye"],
+        cities.orleans.landmarkStopwords,
+      ),
+    ).toEqual([
+      { kind: "place", name: "Stade de La Source" },
+      { kind: "commune", name: "Saint-Jean-de-Braye" },
+    ]);
   });
 });
 
@@ -152,6 +205,204 @@ describe("news location extraction", () => {
     );
 
     expect(result?.precision).toBe("street");
+  });
+
+  it("uses a geocoded NLP place entity when it falls within the news radius", async () => {
+    const geocodedNames: string[] = [];
+    const result = await extractLocation(
+      item("Informations locales"),
+      gazetteers(),
+      undefined,
+      {
+        entities: ["Stade de La Source"],
+        geocodePlace: async (name) => {
+          geocodedNames.push(name);
+          return { lat: 47.85, lon: 1.91, category: "leisure" };
+        },
+      },
+    );
+
+    expect(geocodedNames).toEqual(["Stade de La Source"]);
+    expect(result).toMatchObject({
+      name: "Stade de La Source",
+      lat: 47.85,
+      lon: 1.91,
+      precision: "landmark",
+    });
+  });
+
+  it("uses the main city as the geocoding scope even when absent from the gazetteer", async () => {
+    let scope: string | undefined;
+    const result = await extractLocation(
+      item("Un événement annoncé à Orléans"),
+      gazetteers([olivetCommune]),
+      undefined,
+      {
+        entities: ["Stade de La Source"],
+        geocodePlace: async (_name, commune) => {
+          scope = commune;
+          return { lat: 47.9, lon: 1.91, category: "leisure" };
+        },
+      },
+    );
+
+    expect(scope).toBe("Orléans");
+    expect(result?.precision).toBe("landmark");
+  });
+
+  it("uses an entity commune as the geocoding scope when article text names none", async () => {
+    const scopes: (string | undefined)[] = [];
+    const result = await extractLocation(
+      item("Informations culturelles"),
+      gazetteers([
+        orleansCommune,
+        olivetCommune,
+        {
+          nom: "Saint-Jean-de-Braye",
+          code: "45284",
+          centre: { type: "Point", coordinates: [1.9695, 47.9216] },
+        },
+      ]),
+      undefined,
+      {
+        entities: ["Saint-Jean-de-Braye", "Théâtre Clin d'Oeil"],
+        geocodePlace: async (_name, commune) => {
+          scopes.push(commune);
+          return { lat: 47.909, lon: 1.964, category: "amenity" };
+        },
+      },
+    );
+
+    expect(scopes).toEqual(["Saint-Jean-de-Braye"]);
+    expect(result?.precision).toBe("landmark");
+  });
+
+  it("rejects an out-of-radius NLP place and falls back to a mentioned commune", async () => {
+    const result = await extractLocation(
+      item("Une annonce locale à Olivet"),
+      gazetteers(),
+      undefined,
+      {
+        entities: ["Stade de La Source"],
+        geocodePlace: async () => ({ lat: 48.8566, lon: 2.3522, category: "leisure" }),
+      },
+    );
+
+    expect(result).toMatchObject({ name: "Olivet", precision: "commune" });
+  });
+
+  it("rejects a distant-only commune before entity geocoding", async () => {
+    const geocodePlace = vi.fn(async () => ({
+      lat: 47.9,
+      lon: 1.91,
+      category: "highway",
+    }));
+    const result = await extractLocation(
+      item("Informations locales", "https://ici.fr/amilly-un-evenement"),
+      gazetteers([orleansCommune, olivetCommune, amillyCommune]),
+      undefined,
+      { entities: ["avenue de Trévise"], geocodePlace },
+    );
+
+    expect(result).toBeUndefined();
+    expect(geocodePlace).not.toHaveBeenCalled();
+  });
+
+  it("scopes a distant entity commune to prevent a local street namesake", async () => {
+    const scopes: (string | undefined)[] = [];
+    const result = await extractLocation(
+      item("Informations culturelles"),
+      gazetteers([orleansCommune, olivetCommune, amillyCommune]),
+      undefined,
+      {
+        entities: ["Amilly", "avenue de Trévise"],
+        geocodePlace: async (_name, commune) => {
+          scopes.push(commune);
+          return undefined;
+        },
+      },
+    );
+
+    expect(scopes).toEqual(["Amilly"]);
+    expect(result).toBeUndefined();
+    expect(result?.name).not.toBe("avenue de Trévise");
+  });
+
+  it("rejects a distant-only story before matching a news alias", async () => {
+    const result = await extractLocation(
+      item("Amilly : un événement au Zénith", "https://ici.fr/amilly-un-evenement"),
+      gazetteers([orleansCommune, olivetCommune, amillyCommune]),
+      undefined,
+      { entities: [] },
+    );
+
+    expect(result).toBeUndefined();
+  });
+
+  it("uses a local entity commune for geocoding when article text names none", async () => {
+    const scopes: (string | undefined)[] = [];
+    const result = await extractLocation(
+      item("Informations culturelles"),
+      gazetteers([orleansCommune, olivetCommune, amillyCommune, saintJeanDeBrayeCommune]),
+      undefined,
+      {
+        entities: ["Amilly", "Saint-Jean-de-Braye", "Théâtre Clin d'Oeil"],
+        geocodePlace: async (_name, commune) => {
+          scopes.push(commune);
+          return undefined;
+        },
+      },
+    );
+
+    expect(scopes).toEqual(["Saint-Jean-de-Braye"]);
+    expect(result).toMatchObject({
+      name: "Saint-Jean-de-Braye",
+      lat: 47.9216,
+      lon: 1.9695,
+      precision: "commune",
+    });
+  });
+
+  it("uses a mentioned local commune when a distant commune is also named", async () => {
+    const scopes: (string | undefined)[] = [];
+    const result = await extractLocation(
+      {
+        ...item("Amilly : un événement à Saint-Jean-de-Braye", "https://ici.fr/amilly/article"),
+        description: "Le sujet concerne Amilly et Saint-Jean-de-Braye.",
+      },
+      gazetteers([orleansCommune, olivetCommune, amillyCommune, saintJeanDeBrayeCommune]),
+      undefined,
+      {
+        entities: ["avenue de Trévise"],
+        geocodePlace: async (_name, commune) => {
+          scopes.push(commune);
+          return parseNominatimResult(
+            {
+              lat: 47.9029,
+              lon: 1.9093,
+              category: "highway",
+              boundingbox: ["47.902", "47.904", "1.908", "1.911"],
+              address: { city: "Orléans" },
+            },
+            commune,
+          );
+        },
+      },
+    );
+
+    expect(scopes).toEqual(["Saint-Jean-de-Braye"]);
+    expect(result).toMatchObject({ name: "Saint-Jean-de-Braye", precision: "commune" });
+  });
+
+  it("rejects Nominatim results with bounding boxes larger than five kilometers", () => {
+    expect(
+      parseNominatimResult({
+        lat: "47.9",
+        lon: "1.9",
+        category: "leisure",
+        boundingbox: ["47.8", "48.0", "1.8", "2.0"],
+      }),
+    ).toBeUndefined();
   });
 
   it("rejects a BAN result outside department 45 and falls through", async () => {
