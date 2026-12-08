@@ -153,6 +153,7 @@ function updateRangeFromInputs(changedInput: HTMLInputElement): void {
       yearEndInput.value = String(selectedEndYear);
     }
   }
+  updateRangeHandleStacking();
   timelineEras.forEach((button) => button.classList.remove("is-active"));
   updateRangeDisplay();
   updateVisibleStories();
@@ -176,9 +177,16 @@ function applyEra(era: string): void {
   }
   yearStartInput.value = String(selectedStartYear);
   yearEndInput.value = String(selectedEndYear);
+  updateRangeHandleStacking();
   timelineEras.forEach((button) => button.classList.toggle("is-active", button.dataset.era === era));
   updateRangeDisplay();
   updateVisibleStories();
+}
+
+function updateRangeHandleStacking(): void {
+  const startIsLockedAtMaximum =
+    selectedStartYear === selectedEndYear && selectedEndYear === currentYear;
+  yearStartInput.style.zIndex = startIsLockedAtMaximum ? "3" : "";
 }
 
 function setLink(link: HTMLAnchorElement, href: string | undefined): void {
