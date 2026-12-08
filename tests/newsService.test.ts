@@ -48,9 +48,17 @@ function rss(title: string, published: string): string {
   </item></channel></rss>`;
 }
 
-function stubFetch(title: string, published: string) {
-  const fetchStub = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
-    const url = input instanceof Request ? new URL(input.url) : new URL(input.toString());
+function requestUrl(input: RequestInfo | URL): URL {
+  return input instanceof Request ? new URL(input.url) : new URL(input.toString());
+}
+
+function stubFetch(
+  title: string,
+  published: string,
+  options: { articleRedirects?: Record<string, string>; nlpEntities?: string[] } = {},
+) {
+  const fetchStub = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
+    const url = requestUrl(input);
     if (url.hostname === "feed.test") {
       return new Response(rss(title, published), { status: 200 });
     }
@@ -74,11 +82,13 @@ function stubFetch(title: string, published: string) {
         { status: 200 },
       );
     }
-    if (url.hostname === "example.test") {
+    if (url.hostname === "example.test" || url.hostname.endsWith(".example.test")) {
+      const location = options.articleRedirects?.[url.href];
+      if (location) return new Response(null, { status: 302, headers: { Location: location } });
       return new Response("<article><p>Article text for extraction.</p></article>", { status: 200 });
     }
     if (url.hostname === "nlp.test") {
-      return new Response(JSON.stringify({ entities: [] }), { status: 200 });
+      return new Response(JSON.stringify({ entities: options.nlpEntities ?? [] }), { status: 200 });
     }
     throw new Error(`Unexpected fetch: ${url}`);
   });
@@ -98,6 +108,23 @@ function makeKv(initialNews?: unknown) {
       values.set(key, JSON.parse(value));
     },
   };
+}
+
+function storedEntities(kv: ReturnType<typeof makeKv>): string[] {
+  const stored = kv.values.get("news:orleans") as
+    | { items: { entities?: string[] }[] }
+    | undefined;
+  return stored?.items[0]?.entities ?? [];
+}
+
+async function refreshWithNlp(kv: ReturnType<typeof makeKv>) {
+  return refreshNews(
+    testCity(),
+    kv as unknown as KVNamespace,
+    async () => ({ type: "FeatureCollection", features: [] }),
+    { nlpUrl: "https://nlp.test" },
+    new Date("2025-01-03T12:00:00.000Z"),
+  );
 }
 
 function makeArchive() {
@@ -177,5 +204,73 @@ describe("refreshNews archive synchronization", () => {
     expect(infoSpy).toHaveBeenCalledWith(
       "News refresh orleans: dropped 0 items with only out-of-radius communes",
     );
+  });
+});
+
+describe("refreshNews article redirect handling", () => {
+  it("follows redirects to allowed publisher hosts and extracts entities", async () => {
+    const redirectedUrl = "https://articles.example.test/story-1";
+    const fetchStub = stubFetch("Actualités à Orléans", "Fri, 03 Jan 2025 12:00:00 GMT", {
+      articleRedirects: { [storyUrl]: redirectedUrl },
+      nlpEntities: ["article-entity"],
+    });
+    const kv = makeKv();
+
+    await refreshWithNlp(kv);
+
+    const articleCalls = fetchStub.mock.calls.filter(([input]) => {
+      const { hostname } = requestUrl(input);
+      return hostname === "example.test" || hostname.endsWith(".example.test");
+    });
+    expect(articleCalls.map(([input]) => requestUrl(input).href)).toEqual([
+      storyUrl,
+      redirectedUrl,
+    ]);
+    expect(articleCalls.map(([, init]) => init?.redirect)).toEqual(["manual", "manual"]);
+    expect(storedEntities(kv)).toEqual(["article-entity"]);
+  });
+
+  it("rejects redirects to loopback before making the second request", async () => {
+    const fetchStub = stubFetch("Actualités à Orléans", "Fri, 03 Jan 2025 12:00:00 GMT", {
+      articleRedirects: { [storyUrl]: "http://127.0.0.1/" },
+      nlpEntities: ["must-not-be-returned"],
+    });
+    const kv = makeKv();
+
+    await refreshWithNlp(kv);
+
+    expect(fetchStub.mock.calls.filter(([input]) => requestUrl(input).hostname === "127.0.0.1"))
+      .toHaveLength(0);
+    expect(storedEntities(kv)).toEqual([]);
+  });
+
+  it("stops after three allowed redirect hops", async () => {
+    const redirectUrls = [
+      storyUrl,
+      "https://one.example.test/story-1",
+      "https://two.example.test/story-1",
+      "https://three.example.test/story-1",
+      "https://four.example.test/story-1",
+    ];
+    const articleRedirects = Object.fromEntries(
+      redirectUrls.slice(0, -1).map((url, index) => [url, redirectUrls[index + 1]!]),
+    );
+    const fetchStub = stubFetch("Actualités à Orléans", "Fri, 03 Jan 2025 12:00:00 GMT", {
+      articleRedirects,
+      nlpEntities: ["must-not-be-returned"],
+    });
+    const kv = makeKv();
+
+    await refreshWithNlp(kv);
+
+    const articleCalls = fetchStub.mock.calls.filter(([input]) =>
+      requestUrl(input).hostname.endsWith(".example.test") ||
+      requestUrl(input).hostname === "example.test",
+    );
+    expect(articleCalls.map(([input]) => requestUrl(input).href)).toEqual(redirectUrls.slice(0, 4));
+    expect(fetchStub.mock.calls.some(([input]) => requestUrl(input).hostname === "nlp.test")).toBe(
+      false,
+    );
+    expect(storedEntities(kv)).toEqual([]);
   });
 });

@@ -267,17 +267,34 @@ async function fetchFeed(url: string): Promise<string> {
 async function fetchArticleEntities(
   item: RssItem,
   nlpUrl: string,
+  linkHosts: string[],
 ): Promise<string[]> {
   try {
-    const article = await fetch(item.link, {
-      headers: {
-        Accept: "text/html,application/xhtml+xml",
-        "User-Agent": NEWS_USER_AGENT,
-      },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!article.ok) return [];
-    const excerpt = articleExcerpt(await article.text());
+    let articleUrl = new URL(item.link);
+    let redirectHops = 0;
+    let excerpt: string;
+    while (true) {
+      const article = await fetch(articleUrl, {
+        headers: {
+          Accept: "text/html,application/xhtml+xml",
+          "User-Agent": NEWS_USER_AGENT,
+        },
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (article.status >= 300 && article.status < 400) {
+        const location = article.headers.get("Location");
+        if (!location || redirectHops >= 3) return [];
+        const nextUrl = new URL(location, articleUrl);
+        if (!isAllowedFeedLink(nextUrl.href, linkHosts)) return [];
+        articleUrl = nextUrl;
+        redirectHops += 1;
+        continue;
+      }
+      if (!article.ok) return [];
+      excerpt = articleExcerpt(await article.text());
+      break;
+    }
     const endpoint = new URL(`${nlpUrl.replace(/\/+$/u, "")}/entities`);
     const response = await fetch(endpoint, {
       method: "POST",
@@ -414,7 +431,7 @@ export async function refreshNews(
         const existing = items.get(id);
         const entities =
           options.nlpUrl && !existing
-            ? await fetchArticleEntities(item, options.nlpUrl)
+            ? await fetchArticleEntities(item, options.nlpUrl, feed.linkHosts)
             : existing?.entities;
         const location = await extractLocation(
           item,

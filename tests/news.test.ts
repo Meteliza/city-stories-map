@@ -447,6 +447,41 @@ describe("news location extraction", () => {
     });
   });
 
+  it("prefers an in-radius URL slug commune over a mentioned city", async () => {
+    const result = await extractLocation(
+      item(
+        "Orléans Métropole : nouveau parking",
+        "https://www.francebleu.fr/infos/olivet-nouveau-parking-123",
+      ),
+      gazetteers(),
+      undefined,
+      { entities: [] },
+    );
+
+    expect(result).toMatchObject({
+      name: "Olivet",
+      lat: 47.86,
+      lon: 1.87,
+      precision: "commune",
+    });
+  });
+
+  it("keeps a mentioned city when there is no suburban URL slug", async () => {
+    const result = await extractLocation(
+      item("Orléans Métropole : nouveau parking"),
+      gazetteers(),
+      undefined,
+      { entities: [] },
+    );
+
+    expect(result).toMatchObject({
+      name: "Orléans",
+      lat: cities.orleans.center.lat,
+      lon: cities.orleans.center.lon,
+      precision: "commune",
+    });
+  });
+
   it("matches a curated alias before place-feature landmarks", async () => {
     const result = await extractLocation(
       item("Orléans Loiret Basket à CO'Met"),
