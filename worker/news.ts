@@ -690,8 +690,15 @@ export async function extractLocation(
     };
   }
 
+  const slugCommune = extra
+    ? communesFromUrlSlug(item.link, gazetteers.communes).find((candidate) =>
+        communeIsWithinNewsRadius(candidate, gazetteers),
+      )
+    : undefined;
   const commune =
-    extra === undefined ? communeMatches[0] : matchingMentionedCommunes(item, gazetteers)[0];
+    extra === undefined
+      ? communeMatches[0]
+      : slugCommune ?? matchingMentionedCommunes(item, gazetteers)[0];
   if (commune) return locationFromCommune(commune, gazetteers);
 
   if (extra) {
