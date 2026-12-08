@@ -227,10 +227,7 @@ export async function refreshNews(
         gazetteers,
         geocode,
       );
-      if (!location) {
-        items.delete(item.id);
-        return;
-      }
+      if (!location) return;
       items.set(item.id, { ...item, ...location });
     }),
   );
