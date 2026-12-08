@@ -575,14 +575,18 @@ export async function extractLocation(
         gazetteers.city.landmarkStopwords,
       )
     : [];
-  const entityCommune = entityCandidates.find(({ kind }) => kind === "commune");
-  const scopeCommune =
-    articleCommunes[0] ??
-    (entityCommune
-      ? gazetteers.communes.find(
-          (commune) => normalizeInsensitive(commune.nom) === normalizeInsensitive(entityCommune.name),
-        )
-      : undefined);
+  const entityCommune = entityCandidates
+    .filter(({ kind }) => kind === "commune")
+    .map((candidate) =>
+      gazetteers.communes.find(
+        (commune) => normalizeInsensitive(commune.nom) === normalizeInsensitive(candidate.name),
+      ),
+    )
+    .find(
+      (commune): commune is CommuneGazetteerEntry =>
+        commune !== undefined && communeIsWithinNewsRadius(commune, gazetteers),
+    );
+  const scopeCommune = localArticleCommunes[0] ?? entityCommune;
   const communeMatches = matchingCommunes(item, gazetteers);
   const street = streetCandidate(text);
   if (street) {
@@ -662,7 +666,6 @@ export async function extractLocation(
         };
       }
     }
-    if (scopeCommune && !communeIsWithinNewsRadius(scopeCommune, gazetteers)) return undefined;
   }
 
   const stopwords = new Set(gazetteers.city.landmarkStopwords.map(normalizeInsensitive));

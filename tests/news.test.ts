@@ -28,6 +28,11 @@ const amillyCommune: CommuneGazetteerEntry = {
   code: "45004",
   centre: { type: "Point", coordinates: [2.7813, 47.9911] },
 };
+const saintJeanDeBrayeCommune: CommuneGazetteerEntry = {
+  nom: "Saint-Jean-de-Braye",
+  code: "45284",
+  centre: { type: "Point", coordinates: [1.9695, 47.9216] },
+};
 
 function gazetteers(
   communes: CommuneGazetteerEntry[] = [orleansCommune, olivetCommune],
@@ -314,14 +319,38 @@ describe("news location extraction", () => {
     expect(result).toBeUndefined();
   });
 
-  it("rejects a commune-scoped result in Orléans for a story about Amilly", async () => {
+  it("uses a local entity commune for geocoding when article text names none", async () => {
+    const scopes: (string | undefined)[] = [];
+    const result = await extractLocation(
+      item("Informations culturelles"),
+      gazetteers([orleansCommune, olivetCommune, amillyCommune, saintJeanDeBrayeCommune]),
+      undefined,
+      {
+        entities: ["Amilly", "Saint-Jean-de-Braye", "Théâtre Clin d'Oeil"],
+        geocodePlace: async (_name, commune) => {
+          scopes.push(commune);
+          return undefined;
+        },
+      },
+    );
+
+    expect(scopes).toEqual(["Saint-Jean-de-Braye"]);
+    expect(result).toMatchObject({
+      name: "Saint-Jean-de-Braye",
+      lat: 47.9216,
+      lon: 1.9695,
+      precision: "commune",
+    });
+  });
+
+  it("uses a mentioned local commune when a distant commune is also named", async () => {
     const scopes: (string | undefined)[] = [];
     const result = await extractLocation(
       {
-        ...item("Amilly : un événement, aussi évoqué à Orléans", "https://ici.fr/amilly/article"),
-        description: "Le sujet concerne Amilly, pas Orléans.",
+        ...item("Amilly : un événement à Saint-Jean-de-Braye", "https://ici.fr/amilly/article"),
+        description: "Le sujet concerne Amilly et Saint-Jean-de-Braye.",
       },
-      gazetteers([orleansCommune, olivetCommune, amillyCommune]),
+      gazetteers([orleansCommune, olivetCommune, amillyCommune, saintJeanDeBrayeCommune]),
       undefined,
       {
         entities: ["avenue de Trévise"],
@@ -341,8 +370,8 @@ describe("news location extraction", () => {
       },
     );
 
-    expect(scopes).toEqual(["Amilly"]);
-    expect(result).toBeUndefined();
+    expect(scopes).toEqual(["Saint-Jean-de-Braye"]);
+    expect(result).toMatchObject({ name: "Saint-Jean-de-Braye", precision: "commune" });
   });
 
   it("rejects Nominatim results with bounding boxes larger than five kilometers", () => {
