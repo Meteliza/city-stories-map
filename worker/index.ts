@@ -31,7 +31,7 @@ interface WikipediaResponse {
 }
 
 const CACHE_TTL = 86_400;
-const PLACES_CACHE_VERSION = "history-news-v1";
+const PLACES_CACHE_VERSION = "history-news-v2";
 const WIKIDATA_USER_AGENT =
   "CityStoriesMap/0.1 (https://github.com/Meteliza/city-stories-map; qmuooo@gmail.com)";
 const curatedHistory: Record<string, CuratedEvent[]> = {

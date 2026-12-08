@@ -53,7 +53,6 @@ describe("historical event features", () => {
           item: "http://www.wikidata.org/entity/Q101",
           itemLabel: "Event near Orléans",
           date: "1429-05-08T00:00:00Z",
-          coord: "Point(2.3522 48.8566)",
           locCoord: "Point(1.9093 47.9029)",
         }),
       ],
@@ -70,6 +69,23 @@ describe("historical event features", () => {
         source: "wikidata",
       },
     });
+  });
+
+  it("drops an out-of-radius event coord even when locCoord is nearby", () => {
+    const features = wikidataEventsToFeatures(
+      [
+        row({
+          item: "http://www.wikidata.org/entity/Q105",
+          itemLabel: "Event with a Paris location",
+          date: "1534-10-17T00:00:00Z",
+          coord: "Point(2.3522 48.8566)",
+          locCoord: "Point(1.9093 47.9029)",
+        }),
+      ],
+      cities.orleans,
+    );
+
+    expect(features).toEqual([]);
   });
 
   it("prefers curated events over Wikidata events with the same article title", () => {

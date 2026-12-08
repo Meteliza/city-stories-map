@@ -22,6 +22,7 @@ interface StoredNewsItem extends NewsProperties {
 }
 
 interface StoredNews {
+  version: number;
   updatedAt: string;
   items: StoredNewsItem[];
 }
@@ -47,6 +48,7 @@ interface BanFeature {
 
 const DAY_SECONDS = 24 * 60 * 60;
 const NEWS_RETENTION_MS = 60 * DAY_SECONDS * 1000;
+const NEWS_DATA_VERSION = 2;
 const NEWS_USER_AGENT =
   "Mozilla/5.0 (compatible; CityStoriesMap/0.1; +https://github.com/Meteliza/city-stories-map)";
 
@@ -212,6 +214,25 @@ export async function refreshNews(
   const items = new Map<string, StoredNewsItem>(
     (storedValue?.items ?? []).map((item) => [item.id, item]),
   );
+  await Promise.all(
+    [...items.values()].map(async (item) => {
+      const location = await extractLocation(
+        {
+          title: item.title,
+          link: item.url,
+          pubDate: item.published,
+          description: item.summary,
+        },
+        gazetteers,
+        geocode,
+      );
+      if (!location) {
+        items.delete(item.id);
+        return;
+      }
+      items.set(item.id, { ...item, ...location });
+    }),
+  );
 
   const feeds = await Promise.all(
     city.newsFeeds.map(async (feed) => {
@@ -252,7 +273,11 @@ export async function refreshNews(
     .filter((item) => Date.parse(item.published) >= cutoff)
     .sort((first, second) => Date.parse(second.published) - Date.parse(first.published))
     .slice(0, 500);
-  const stored: StoredNews = { updatedAt: now.toISOString(), items: keptItems };
+  const stored: StoredNews = {
+    version: NEWS_DATA_VERSION,
+    updatedAt: now.toISOString(),
+    items: keptItems,
+  };
   await kv.put(newsKey(city), JSON.stringify(stored));
   return asCollection(stored);
 }
@@ -263,6 +288,8 @@ export async function getNews(
   loadPlaces: PlacesLoader,
 ): Promise<NewsCollection> {
   const stored = await kv.get<StoredNews>(newsKey(city), "json");
-  if (!stored) return refreshNews(city, kv, loadPlaces);
+  if (!stored || stored.version !== NEWS_DATA_VERSION) {
+    return refreshNews(city, kv, loadPlaces);
+  }
   return asCollection(stored);
 }

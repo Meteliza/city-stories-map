@@ -99,16 +99,25 @@ export function wikidataEventsToFeatures(rows: WikidataRow[], city: City): Place
     if (seen.has(id)) continue;
     seen.add(id);
 
-    const primary = parseCoordinates(valueOf(row, "coord"));
+    const rawPrimary = valueOf(row, "coord");
+    const primary = parseCoordinates(rawPrimary);
     const location = parseCoordinates(valueOf(row, "locCoord"));
     const center = { lat: city.center.lat, lon: city.center.lon };
-    const primaryIsLocal =
+    const primaryIsLocal = Boolean(
       primary &&
-      distanceKm(center, { lat: primary[1], lon: primary[0] }) <= maximumDistance;
-    const locationIsLocal =
+      distanceKm(center, { lat: primary[1], lon: primary[0] }) <= maximumDistance,
+    );
+    const locationIsLocal = Boolean(
       location &&
-      distanceKm(center, { lat: location[1], lon: location[0] }) <= maximumDistance;
-    const coordinates = primaryIsLocal ? primary : locationIsLocal ? location : undefined;
+      distanceKm(center, { lat: location[1], lon: location[0] }) <= maximumDistance,
+    );
+    const coordinates = rawPrimary
+      ? primaryIsLocal
+        ? primary
+        : undefined
+      : locationIsLocal
+        ? location
+        : undefined;
     if (!coordinates) continue;
 
     const date = valueOf(row, "date");
@@ -122,7 +131,7 @@ export function wikidataEventsToFeatures(rows: WikidataRow[], city: City): Place
         date,
         wikipedia,
         "wikidata",
-        !primaryIsLocal && Boolean(locationIsLocal),
+        !rawPrimary && locationIsLocal,
       ),
     );
   }

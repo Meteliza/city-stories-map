@@ -282,12 +282,30 @@ export async function extractLocation(
     }
   }
 
+  const matchedAlias = gazetteers.city.newsLandmarks
+    .flatMap((landmark) => landmark.names.map((name) => ({ landmark, name })))
+    .sort(
+      (first, second) =>
+        Array.from(second.name).length - Array.from(first.name).length,
+    )
+    .find(({ name }) => hasWholeWord(text, name, false));
+  if (matchedAlias) {
+    return {
+      name: matchedAlias.landmark.names[0],
+      lat: matchedAlias.landmark.lat,
+      lon: matchedAlias.landmark.lon,
+      precision: "landmark",
+    };
+  }
+
+  const stopwords = new Set(gazetteers.city.landmarkStopwords.map(normalizeInsensitive));
   const communeNames = new Set(gazetteers.communes.map((commune) => normalizeInsensitive(commune.nom)));
   const landmarks = gazetteers.landmarks
     .filter(
       (landmark) =>
         Array.from(landmark.title).length >= 6 &&
-        !communeNames.has(normalizeInsensitive(landmark.title)),
+        !communeNames.has(normalizeInsensitive(landmark.title)) &&
+        !stopwords.has(normalizeInsensitive(landmark.title)),
     )
     .sort((first, second) => Array.from(second.title).length - Array.from(first.title).length);
   const landmark = landmarks.find((candidate) => hasWholeWord(text, candidate.title, false));
@@ -302,6 +320,13 @@ export async function extractLocation(
 
   const commune = communeMatches[0];
   if (!commune) return undefined;
+  if (normalizeInsensitive(commune.nom) === normalizeInsensitive(gazetteers.city.name)) {
+    return {
+      name: commune.nom,
+      ...gazetteers.city.center,
+      precision: "commune",
+    };
+  }
   const [lon, lat] = commune.centre.coordinates;
   return { name: commune.nom, lat, lon, precision: "commune" };
 }

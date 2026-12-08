@@ -388,7 +388,7 @@ function addClusteredSource(
     source: sourceId,
     filter: ["has", "point_count"],
     paint: {
-      "circle-color": "#233d36",
+      "circle-color": sourceId === "news" ? "#7a4fa0" : "#233d36",
       "circle-radius": ["step", ["get", "point_count"], 18, 25, 23, 100, 29],
       "circle-stroke-color": "#fffdf8",
       "circle-stroke-width": 2,

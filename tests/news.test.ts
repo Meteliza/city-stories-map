@@ -12,7 +12,7 @@ import {
 const orleansCommune: CommuneGazetteerEntry = {
   nom: "Orléans",
   code: "45234",
-  centre: { type: "Point", coordinates: [1.9093, 47.9029] },
+  centre: { type: "Point", coordinates: [1.93, 47.84] },
 };
 const olivetCommune: CommuneGazetteerEntry = {
   nom: "Olivet",
@@ -122,6 +122,43 @@ describe("news location extraction", () => {
       name: "statue équestre de Jeanne d'Arc",
       lat: 47.91,
       precision: "landmark",
+    });
+  });
+
+  it("uses the city center instead of the main-city commune centroid", async () => {
+    const result = await extractLocation(item("Accident à Orléans"), gazetteers());
+
+    expect(result).toMatchObject({
+      name: "Orléans",
+      lat: cities.orleans.center.lat,
+      lon: cities.orleans.center.lon,
+      precision: "commune",
+    });
+  });
+
+  it("matches a curated alias before place-feature landmarks", async () => {
+    const result = await extractLocation(
+      item("Orléans Loiret Basket à CO'Met"),
+      gazetteers(undefined, [{ title: "Loiret", lat: 47.9, lon: 1.9 }]),
+    );
+
+    expect(result).toMatchObject({
+      name: "CO'Met",
+      lat: 47.871842,
+      lon: 1.913896,
+      precision: "landmark",
+    });
+  });
+
+  it("ignores stopword-only place-feature landmarks and falls through to commune", async () => {
+    const result = await extractLocation(
+      item("Une information locale dans le Loiret à Orléans"),
+      gazetteers(undefined, [{ title: "Loiret", lat: 47.9, lon: 1.9 }]),
+    );
+
+    expect(result).toMatchObject({
+      name: "Orléans",
+      precision: "commune",
     });
   });
 
