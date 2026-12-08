@@ -136,4 +136,46 @@ describe("refreshNews archive synchronization", () => {
     });
     expect(archive.remove).toHaveBeenCalledWith("orleans", []);
   });
+
+  it("does not remove a distant stored story that is re-added by RSS", async () => {
+    const id = stableNewsId(storyUrl);
+    const kv = makeKv({
+      version: 2,
+      updatedAt: "2025-01-02T12:00:00.000Z",
+      items: [
+        {
+          id,
+          category: "news",
+          title: "Actualités à Amilly",
+          summary: "Amilly",
+          url: storyUrl,
+          source: "Test feed",
+          published: "2025-01-02T12:00:00.000Z",
+          locationName: "Amilly",
+          precision: "commune",
+          lat: 47.9911,
+          lon: 2.7813,
+          entities: [],
+        },
+      ],
+    });
+    stubFetch("Fermeture rue de la République à Orléans", "Fri, 03 Jan 2025 12:00:00 GMT");
+    const archive = makeArchive();
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    const collection = await refreshNews(
+      testCity(),
+      kv as unknown as KVNamespace,
+      async () => ({ type: "FeatureCollection", features: [] }),
+      { archive, nlpUrl: "https://nlp.test" },
+      new Date("2025-01-03T12:00:00.000Z"),
+    );
+
+    expect(collection.features).toHaveLength(1);
+    expect(collection.features[0].id).toBe(id);
+    expect(archive.remove).toHaveBeenCalledWith("orleans", []);
+    expect(infoSpy).toHaveBeenCalledWith(
+      "News refresh orleans: dropped 0 items with only out-of-radius communes",
+    );
+  });
 });
