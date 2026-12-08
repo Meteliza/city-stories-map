@@ -245,6 +245,33 @@ describe("news location extraction", () => {
     expect(result?.precision).toBe("landmark");
   });
 
+  it("uses an entity commune as the geocoding scope when article text names none", async () => {
+    const scopes: (string | undefined)[] = [];
+    const result = await extractLocation(
+      item("Informations culturelles"),
+      gazetteers([
+        orleansCommune,
+        olivetCommune,
+        {
+          nom: "Saint-Jean-de-Braye",
+          code: "45284",
+          centre: { type: "Point", coordinates: [1.9695, 47.9216] },
+        },
+      ]),
+      undefined,
+      {
+        entities: ["Saint-Jean-de-Braye", "Théâtre Clin d'Oeil"],
+        geocodePlace: async (_name, commune) => {
+          scopes.push(commune);
+          return { lat: 47.909, lon: 1.964, category: "amenity" };
+        },
+      },
+    );
+
+    expect(scopes).toEqual(["Saint-Jean-de-Braye"]);
+    expect(result?.precision).toBe("landmark");
+  });
+
   it("rejects an out-of-radius NLP place and falls back to a mentioned commune", async () => {
     const result = await extractLocation(
       item("Une annonce locale à Olivet"),

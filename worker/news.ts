@@ -560,8 +560,30 @@ export async function extractLocation(
   );
   if (extra && articleCommunes.length > 0 && localArticleCommunes.length === 0) return undefined;
 
+  const communeNames = extra
+    ? gazetteers.communes
+        .filter(
+          (commune) =>
+            normalizeInsensitive(commune.nom) !== normalizeInsensitive(gazetteers.city.name),
+        )
+        .map((commune) => commune.nom)
+    : [];
+  const entityCandidates = extra
+    ? placeEntityCandidates(
+        extra.entities ?? [],
+        communeNames,
+        gazetteers.city.landmarkStopwords,
+      )
+    : [];
+  const entityCommune = entityCandidates.find(({ kind }) => kind === "commune");
+  const scopeCommune =
+    articleCommunes[0] ??
+    (entityCommune
+      ? gazetteers.communes.find(
+          (commune) => normalizeInsensitive(commune.nom) === normalizeInsensitive(entityCommune.name),
+        )
+      : undefined);
   const communeMatches = matchingCommunes(item, gazetteers);
-  const scopeCommune = articleCommunes[0];
   const street = streetCandidate(text);
   if (street) {
     const communeHint = communeMatches[0]?.nom ?? gazetteers.city.name;
@@ -602,18 +624,7 @@ export async function extractLocation(
   }
 
   if (extra) {
-    const communeNames = gazetteers.communes
-      .filter(
-        (commune) =>
-          normalizeInsensitive(commune.nom) !== normalizeInsensitive(gazetteers.city.name),
-      )
-      .map((commune) => commune.nom);
-    const candidates = placeEntityCandidates(
-      extra.entities ?? [],
-      communeNames,
-      gazetteers.city.landmarkStopwords,
-    );
-    for (const candidate of candidates.filter(({ kind }) => kind === "place")) {
+    for (const candidate of entityCandidates.filter(({ kind }) => kind === "place")) {
       const normalizedName = normalizeInsensitive(candidate.name);
       const alias = gazetteers.city.newsLandmarks.find((landmark) =>
         landmark.names.some((name) => normalizeInsensitive(name) === normalizedName),
