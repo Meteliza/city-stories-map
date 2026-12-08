@@ -65,8 +65,7 @@ function eventFeature(
   approximate: boolean,
 ): PlaceFeature {
   const year = parseYear(date);
-  const dateOnly =
-    date?.match(/^([+-]?\d{4,6}(?:-\d{2}(?:-\d{2})?)?)/)?.[1] ?? date?.slice(0, 10);
+  const dateOnly = wikidataDateOnly(date);
   return {
     type: "Feature",
     id,
@@ -85,6 +84,16 @@ function eventFeature(
       source,
     },
   };
+}
+
+function wikidataDateOnly(date: string | undefined): string | undefined {
+  const match = date?.match(/^([+-]?\d{4,6})(?:-(\d{2})(?:-(\d{2}))?)?/);
+  if (!match) return date?.slice(0, 10);
+  const [, year, month, day] = match;
+  if (!month) return year;
+  if (month === "01" && day === "01") return year;
+  if (day === "01") return `${year}-${month}`;
+  return day ? `${year}-${month}-${day}` : `${year}-${month}`;
 }
 
 export function wikidataEventsToFeatures(rows: WikidataRow[], city: City): PlaceFeature[] {

@@ -88,6 +88,46 @@ describe("historical event features", () => {
     expect(features).toEqual([]);
   });
 
+  it("reduces Wikidata dates to the precision represented by their values", () => {
+    const features = wikidataEventsToFeatures(
+      [
+        row({
+          item: "http://www.wikidata.org/entity/Q106",
+          itemLabel: "Month-precision event",
+          date: "1429-05-01T00:00:00Z",
+          coord: "Point(1.9093 47.9029)",
+        }),
+        row({
+          item: "http://www.wikidata.org/entity/Q107",
+          itemLabel: "Year-precision event",
+          date: "1429-01-01T00:00:00Z",
+          coord: "Point(1.9093 47.9029)",
+        }),
+        row({
+          item: "http://www.wikidata.org/entity/Q108",
+          itemLabel: "Day-precision event",
+          date: "1429-05-08T00:00:00Z",
+          coord: "Point(1.9093 47.9029)",
+        }),
+      ],
+      cities.orleans,
+    );
+
+    expect(features.map((feature) => feature.properties.date)).toEqual([
+      "1429-05",
+      "1429",
+      "1429-05-08",
+    ]);
+  });
+
+  it("preserves the precision of curated event dates", () => {
+    const features = curatedEventsToFeatures([
+      { ...curated("curated-date"), date: "1429-01-01" },
+    ]);
+
+    expect(features[0].properties.date).toBe("1429-01-01");
+  });
+
   it("prefers curated events over Wikidata events with the same article title", () => {
     const curatedFeatures = curatedEventsToFeatures([
       curated("orleans-siege-1428", "Siège d'Orléans (1428-1429)"),
