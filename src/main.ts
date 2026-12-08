@@ -449,8 +449,21 @@ function addClusteredSource(
     });
   });
   map.on("click", pointLayerId, (event) => {
-    const feature = event.features?.[0];
-    if (feature?.properties) showStory(feature.properties as MapProperties);
+    const features = event.features ?? [];
+    const stories = [
+      ...new Map(
+        features.flatMap((feature) =>
+          feature.properties
+            ? [[(feature.properties as MapProperties).id, feature.properties as MapProperties] as const]
+            : [],
+        ),
+      ).values(),
+    ];
+    if (features.length === 1) {
+      if (stories[0]) showStory(stories[0]);
+    } else if (features.length > 1) {
+      showStoryList(stories);
+    }
   });
   for (const layer of [clusterLayerId, pointLayerId]) {
     map.on("mouseenter", layer, () => {
