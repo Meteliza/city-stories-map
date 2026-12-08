@@ -1,6 +1,8 @@
 import { cities, defaultCity } from "../src/shared/cities";
 import type { City } from "../src/shared/cities";
+import bloisHistory from "./data/blois-history.json";
 import orleansHistory from "./data/orleans-history.json";
+import toursHistory from "./data/tours-history.json";
 import {
   curatedEventsToFeatures,
   mergeEventFeatures,
@@ -49,6 +51,8 @@ const WIKIDATA_USER_AGENT =
   "CityStoriesMap/0.1 (https://github.com/Meteliza/city-stories-map; qmuooo@gmail.com)";
 const curatedHistory: Record<string, CuratedEvent[]> = {
   orleans: orleansHistory as CuratedEvent[],
+  tours: toursHistory as CuratedEvent[],
+  blois: bloisHistory as CuratedEvent[],
 };
 
 function newsRefreshOptions(env: Env): RefreshNewsOptions {
