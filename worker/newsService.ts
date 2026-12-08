@@ -3,8 +3,10 @@ import type { PlacesCollection } from "./features";
 import {
   articleExcerpt,
   extractLocation,
+  hasOnlyOutOfRadiusCommunes,
   isAllowedFeedLink,
   parseRss,
+  parseNominatimResult,
   placeEntityCandidates,
   stableNewsId,
   truncateSummary,
@@ -16,6 +18,7 @@ import {
   type NewsCollection,
   type NewsFeature,
   type NewsProperties,
+  type NominatimPlaceResult,
   type RssItem,
 } from "./news";
 
@@ -57,11 +60,7 @@ export interface RefreshNewsOptions {
   maxItems?: string;
 }
 
-interface PlaceGeocodeResult {
-  lat: number;
-  lon: number;
-  category: string;
-}
+type PlaceGeocodeResult = NominatimPlaceResult;
 
 interface CachedPlaceGeocode {
   result: PlaceGeocodeResult | null;
@@ -71,6 +70,16 @@ const DAY_SECONDS = 24 * 60 * 60;
 const NEWS_DATA_VERSION = 2;
 const NEWS_USER_AGENT =
   "Mozilla/5.0 (compatible; CityStoriesMap/0.1; +https://github.com/Meteliza/city-stories-map)";
+
+function normalizePlaceName(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[’‘ʼ]/gu, "'")
+    .toLocaleLowerCase("fr")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
 
 function newsKey(city: City): string {
   return `news:${city.id}`;
@@ -166,21 +175,16 @@ function makeNominatimGeocoder(
   city: City,
   kv: KVNamespace,
   baseUrl: string,
-): (name: string) => Promise<PlaceGeocodeResult | undefined> {
+): (name: string, commune?: string) => Promise<PlaceGeocodeResult | undefined> {
   const requests = new Map<string, Promise<PlaceGeocodeResult | undefined>>();
   let callCount = 0;
   let lastRequestAt = 0;
   let requestQueue = Promise.resolve();
 
-  return (name) => {
-    const normalizedName = name
-      .normalize("NFD")
-      .replace(/\p{M}/gu, "")
-      .replace(/[’‘ʼ]/gu, "'")
-      .toLocaleLowerCase("fr")
-      .replace(/\s+/gu, " ")
-      .trim();
-    const key = `nominatim:${normalizedName}`;
+  return (name, commune) => {
+    const normalizedName = normalizePlaceName(name);
+    const normalizedCommune = commune ? normalizePlaceName(commune) : "";
+    const key = `nominatim:${normalizedName}${normalizedCommune ? `, ${normalizedCommune}` : ""}`;
     const pending = requests.get(key);
     if (pending) return pending;
 
@@ -211,30 +215,21 @@ function makeNominatimGeocoder(
         city.center.lat - latDelta,
       ].join(",");
       const endpoint = new URL(`${baseUrl.replace(/\/+$/u, "")}/search`);
-      endpoint.searchParams.set("q", name);
+      endpoint.searchParams.set("q", commune ? `${name}, ${commune}` : name);
       endpoint.searchParams.set("format", "jsonv2");
       endpoint.searchParams.set("limit", "1");
       endpoint.searchParams.set("viewbox", viewbox);
       endpoint.searchParams.set("bounded", "1");
       endpoint.searchParams.set("countrycodes", "fr");
+      if (commune) endpoint.searchParams.set("addressdetails", "1");
 
       try {
         const response = await fetch(endpoint, {
           headers: { "User-Agent": NEWS_USER_AGENT },
         });
         if (!response.ok) return undefined;
-        const results = (await response.json()) as Array<{
-          lat?: string;
-          lon?: string;
-          category?: string;
-        }>;
-        const candidate = results[0];
-        const lat = Number(candidate?.lat);
-        const lon = Number(candidate?.lon);
-        const result =
-          Number.isFinite(lat) && Number.isFinite(lon) && candidate?.category
-            ? { lat, lon, category: candidate.category }
-            : null;
+        const results = (await response.json()) as unknown[];
+        const result = parseNominatimResult(results[0], commune) ?? null;
         await kv.put(key, JSON.stringify({ result }), {
           expirationTtl: 30 * DAY_SECONDS,
         });
@@ -359,22 +354,30 @@ export async function refreshNews(
   const items = new Map<string, StoredNewsItem>(
     (storedValue?.items ?? []).map((item) => [item.id, item]),
   );
+  const outOfAreaDropped = new Set<string>();
   await Promise.all(
     [...items.values()].map(async (item) => {
+      const rssItem = {
+        title: item.title,
+        link: item.url,
+        pubDate: item.published,
+        description: item.summary,
+      };
       const location = await extractLocation(
-        {
-          title: item.title,
-          link: item.url,
-          pubDate: item.published,
-          description: item.summary,
-        },
+        rssItem,
         gazetteers,
         geocode,
         options.nlpUrl
           ? { entities: item.entities, geocodePlace }
           : undefined,
       );
-      if (!location) return;
+      if (!location) {
+        if (options.nlpUrl && hasOnlyOutOfRadiusCommunes(rssItem, gazetteers)) {
+          items.delete(item.id);
+          outOfAreaDropped.add(item.id);
+        }
+        return;
+      }
       items.set(item.id, { ...item, ...location });
     }),
   );
@@ -409,7 +412,13 @@ export async function refreshNews(
           geocode,
           options.nlpUrl ? { entities, geocodePlace } : undefined,
         );
-        if (!location) return;
+        if (!location) {
+          if (options.nlpUrl && hasOnlyOutOfRadiusCommunes(item, gazetteers)) {
+            items.delete(id);
+            outOfAreaDropped.add(id);
+          }
+          return;
+        }
         const properties: StoredNewsItem = {
           id,
           category: "news",
@@ -428,6 +437,12 @@ export async function refreshNews(
       }),
     ),
   );
+
+  if (options.nlpUrl) {
+    console.info(
+      `News refresh ${city.id}: dropped ${outOfAreaDropped.size} items with only out-of-radius communes`,
+    );
+  }
 
   const retentionDays = positiveInteger(options.retentionDays, 60);
   const maxItems = positiveInteger(options.maxItems, 500);

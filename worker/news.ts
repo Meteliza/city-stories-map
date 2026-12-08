@@ -54,6 +54,12 @@ export interface Landmark {
   lon: number;
 }
 
+export interface NominatimPlaceResult {
+  lat: number;
+  lon: number;
+  category: string;
+}
+
 export interface LocationGazetteers {
   city: City;
   communes: CommuneGazetteerEntry[];
@@ -206,6 +212,56 @@ function normalizeInsensitive(value: string): string {
   return foldAccents(value).toLocaleLowerCase("fr");
 }
 
+interface NominatimSearchResult {
+  lat?: unknown;
+  lon?: unknown;
+  category?: unknown;
+  boundingbox?: unknown;
+  address?: unknown;
+}
+
+function hasSmallNominatimBoundingBox(boundingbox: unknown): boolean {
+  if (boundingbox === undefined) return true;
+  if (!Array.isArray(boundingbox) || boundingbox.length !== 4) return false;
+  const [south, north, west, east] = boundingbox.map(Number);
+  if (![south, north, west, east].every(Number.isFinite) || south > north || west > east) {
+    return false;
+  }
+  return distanceKm({ lat: south, lon: west }, { lat: north, lon: east }) <= 5;
+}
+
+export function parseNominatimResult(
+  value: unknown,
+  expectedCommune?: string,
+): NominatimPlaceResult | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const candidate = value as NominatimSearchResult;
+  const lat = Number(candidate.lat);
+  const lon = Number(candidate.lon);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    typeof candidate.category !== "string" ||
+    !candidate.category ||
+    !hasSmallNominatimBoundingBox(candidate.boundingbox)
+  ) {
+    return undefined;
+  }
+
+  if (expectedCommune) {
+    if (!candidate.address || typeof candidate.address !== "object") return undefined;
+    const address = candidate.address as Record<string, unknown>;
+    const matchesCommune = ["city", "town", "village", "municipality"].some(
+      (key) =>
+        typeof address[key] === "string" &&
+        normalizeInsensitive(address[key]) === normalizeInsensitive(expectedCommune),
+    );
+    if (!matchesCommune) return undefined;
+  }
+
+  return { lat, lon, category: candidate.category };
+}
+
 function hasWholeWord(text: string, word: string, caseSensitive: boolean): boolean {
   const source = caseSensitive ? foldAccents(text) : normalizeInsensitive(text);
   const target = caseSensitive ? foldAccents(word) : normalizeInsensitive(word);
@@ -263,24 +319,45 @@ const PLACE_TYPE_PATTERN = new RegExp(
   `(^|[^\\p{L}\\p{N}])(?:${PLACE_TYPE_WORDS.join("|")})(?=$|[^\\p{L}\\p{N}])`,
   "u",
 );
+const PLACE_FUNCTION_WORDS = new Set([
+  ...PLACE_TYPE_WORDS,
+  "de",
+  "du",
+  "des",
+  "la",
+  "le",
+  "les",
+  "l",
+  "d",
+  "au",
+  "aux",
+  "et",
+  "en",
+  "sur",
+]);
 
 export function placeEntityCandidates(
   entities: string[],
   communes: string[],
+  stopwords: string[] = [],
 ): { kind: "place" | "commune"; name: string }[] {
   const seen = new Set<string>();
   const candidates: { kind: "place" | "commune"; name: string }[] = [];
   const communeNames = new Set(communes.map(normalizeInsensitive));
+  const normalizedStopwords = new Set(stopwords.map(normalizeInsensitive));
 
   for (const entity of entities) {
     if (/[\t\r\n]/u.test(entity)) continue;
     const name = entity.replace(/\s+/gu, " ").trim();
     if (!name || Array.from(name).length > 80) continue;
     const normalized = normalizeInsensitive(name);
-    if (seen.has(normalized)) continue;
+    if (seen.has(normalized) || normalizedStopwords.has(normalized)) continue;
     seen.add(normalized);
     if (PLACE_TYPE_PATTERN.test(normalized)) {
-      candidates.push({ kind: "place", name });
+      const tokens = normalized.match(/[\p{L}\p{N}]+/gu) ?? [];
+      if (tokens.some((token) => !PLACE_FUNCTION_WORDS.has(token))) {
+        candidates.push({ kind: "place", name });
+      }
     } else if (communeNames.has(normalized)) {
       candidates.push({ kind: "commune", name });
     }
@@ -314,6 +391,32 @@ function communeFromUrl(
     return communes.find((commune) => segments.has(slugify(commune.nom)));
   } catch {
     return undefined;
+  }
+}
+
+function communesFromUrlSlug(
+  link: string,
+  communes: CommuneGazetteerEntry[],
+): CommuneGazetteerEntry[] {
+  try {
+    const segments = new Set(
+      new URL(link).pathname
+        .split("/")
+        .filter(Boolean)
+        .map((segment) => {
+          try {
+            return slugify(decodeURIComponent(segment));
+          } catch {
+            return slugify(segment);
+          }
+        }),
+    );
+    return communes.filter((commune) => {
+      const slug = slugify(commune.nom);
+      return [...segments].some((segment) => segment === slug || segment.startsWith(`${slug}-`));
+    });
+  } catch {
+    return [];
   }
 }
 
@@ -361,6 +464,66 @@ function matchingMentionedCommunes(
     });
 }
 
+function matchingArticleCommunes(
+  item: RssItem,
+  gazetteers: LocationGazetteers,
+): CommuneGazetteerEntry[] {
+  const text = `${item.title} ${item.description}`;
+  const communes = gazetteers.communes.filter((commune) =>
+    commune.code.startsWith(gazetteers.city.departmentCode),
+  );
+  const cityCommune =
+    communes.find(
+      (commune) => normalizeInsensitive(commune.nom) === normalizeInsensitive(gazetteers.city.name),
+    ) ??
+    ({
+      nom: gazetteers.city.name,
+      code: `${gazetteers.city.departmentCode}-city`,
+      centre: {
+        type: "Point",
+        coordinates: [gazetteers.city.center.lon, gazetteers.city.center.lat],
+      },
+    } satisfies CommuneGazetteerEntry);
+  if (!communes.some((commune) => normalizeInsensitive(commune.nom) === normalizeInsensitive(cityCommune.nom))) {
+    communes.push(cityCommune);
+  }
+
+  const urlMatches = communesFromUrlSlug(item.link, communes);
+  const matches = communes.filter((commune) => hasWholeWord(text, commune.nom, false));
+  for (const urlMatch of urlMatches) {
+    if (!matches.some((commune) => commune.code === urlMatch.code)) matches.push(urlMatch);
+  }
+
+  return matches.sort((first, second) => {
+    const firstIsCity = normalizeInsensitive(first.nom) === normalizeInsensitive(gazetteers.city.name);
+    const secondIsCity = normalizeInsensitive(second.nom) === normalizeInsensitive(gazetteers.city.name);
+    const firstIsUrl = urlMatches.some((commune) => commune.code === first.code);
+    const secondIsUrl = urlMatches.some((commune) => commune.code === second.code);
+    const firstRank = firstIsUrl ? (firstIsCity ? 2 : 0) : (firstIsCity ? 3 : 1);
+    const secondRank = secondIsUrl ? (secondIsCity ? 2 : 0) : (secondIsCity ? 3 : 1);
+    return firstRank - secondRank || second.nom.length - first.nom.length;
+  });
+}
+
+function communeIsWithinNewsRadius(
+  commune: CommuneGazetteerEntry,
+  gazetteers: LocationGazetteers,
+): boolean {
+  if (normalizeInsensitive(commune.nom) === normalizeInsensitive(gazetteers.city.name)) {
+    return true;
+  }
+  const [lon, lat] = commune.centre.coordinates;
+  return distanceKm(gazetteers.city.center, { lat, lon }) <= gazetteers.city.newsRadiusKm;
+}
+
+export function hasOnlyOutOfRadiusCommunes(
+  item: RssItem,
+  gazetteers: LocationGazetteers,
+): boolean {
+  const matches = matchingArticleCommunes(item, gazetteers);
+  return matches.length > 0 && !matches.some((commune) => communeIsWithinNewsRadius(commune, gazetteers));
+}
+
 function streetCandidate(text: string): string | undefined {
   const keywords =
     /(^|[^\p{L}\p{N}])(rue|place|quai|avenue|boulevard|faubourg|allée|pont|parc|square|quartier|mail)(?=$|[^\p{L}\p{N}])/giu;
@@ -386,11 +549,17 @@ export async function extractLocation(
     entities?: string[];
     geocodePlace?: (
       name: string,
+      commune?: string,
     ) => Promise<{ lat: number; lon: number; category: string } | undefined>;
   },
 ): Promise<{ name: string; lat: number; lon: number; precision: LocationPrecision } | undefined> {
   const text = `${item.title} ${item.description}`;
   const communeMatches = matchingCommunes(item, gazetteers);
+  const articleCommunes = extra ? matchingArticleCommunes(item, gazetteers) : [];
+  const localArticleCommunes = articleCommunes.filter((commune) =>
+    communeIsWithinNewsRadius(commune, gazetteers),
+  );
+  const scopeCommune = articleCommunes[0];
   const street = streetCandidate(text);
   if (street) {
     const communeHint = communeMatches[0]?.nom ?? gazetteers.city.name;
@@ -431,13 +600,19 @@ export async function extractLocation(
   }
 
   if (extra) {
+    if (articleCommunes.length > 0 && localArticleCommunes.length === 0) return undefined;
+
     const communeNames = gazetteers.communes
       .filter(
         (commune) =>
           normalizeInsensitive(commune.nom) !== normalizeInsensitive(gazetteers.city.name),
       )
       .map((commune) => commune.nom);
-    const candidates = placeEntityCandidates(extra.entities ?? [], communeNames);
+    const candidates = placeEntityCandidates(
+      extra.entities ?? [],
+      communeNames,
+      gazetteers.city.landmarkStopwords,
+    );
     for (const candidate of candidates.filter(({ kind }) => kind === "place")) {
       const normalizedName = normalizeInsensitive(candidate.name);
       const alias = gazetteers.city.newsLandmarks.find((landmark) =>
@@ -462,7 +637,7 @@ export async function extractLocation(
           precision: "landmark",
         };
       }
-      const result = await extra.geocodePlace?.(candidate.name);
+      const result = await extra.geocodePlace?.(candidate.name, scopeCommune?.nom);
       if (
         result &&
         distanceKm(gazetteers.city.center, { lat: result.lat, lon: result.lon }) <=
@@ -476,6 +651,7 @@ export async function extractLocation(
         };
       }
     }
+    if (scopeCommune && !communeIsWithinNewsRadius(scopeCommune, gazetteers)) return undefined;
   }
 
   const stopwords = new Set(gazetteers.city.landmarkStopwords.map(normalizeInsensitive));
@@ -509,7 +685,11 @@ export async function extractLocation(
           normalizeInsensitive(candidate.nom) !== normalizeInsensitive(gazetteers.city.name),
       )
       .map((candidate) => candidate.nom);
-    const entityCommune = placeEntityCandidates(extra.entities ?? [], communeNames)
+    const entityCommune = placeEntityCandidates(
+      extra.entities ?? [],
+      communeNames,
+      gazetteers.city.landmarkStopwords,
+    )
       .filter((candidate) => candidate.kind === "commune")
       .map((candidate) =>
         gazetteers.communes.find(
@@ -527,7 +707,12 @@ export async function extractLocation(
       const [lon, lat] = candidate.centre.coordinates;
       return distanceKm(gazetteers.city.center, { lat, lon }) <= gazetteers.city.newsRadiusKm;
     });
-    const urlCommune = communeFromUrl(item.link, withinRadius);
+    const urlCommune = communesFromUrlSlug(item.link, withinRadius).sort((first, second) => {
+      const firstIsCity = normalizeInsensitive(first.nom) === normalizeInsensitive(gazetteers.city.name);
+      const secondIsCity = normalizeInsensitive(second.nom) === normalizeInsensitive(gazetteers.city.name);
+      if (firstIsCity !== secondIsCity) return firstIsCity ? 1 : -1;
+      return second.nom.length - first.nom.length;
+    })[0];
     if (urlCommune) return locationFromCommune(urlCommune, gazetteers);
     return undefined;
   }

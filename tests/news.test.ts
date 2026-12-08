@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cities } from "../src/shared/cities";
 import {
   articleExcerpt,
   extractLocation,
   isAllowedFeedLink,
+  parseNominatimResult,
   parseRss,
   placeEntityCandidates,
   truncateSummary,
@@ -21,6 +22,11 @@ const olivetCommune: CommuneGazetteerEntry = {
   nom: "Olivet",
   code: "45232",
   centre: { type: "Point", coordinates: [1.87, 47.86] },
+};
+const amillyCommune: CommuneGazetteerEntry = {
+  nom: "Amilly",
+  code: "45004",
+  centre: { type: "Point", coordinates: [2.7813, 47.9911] },
 };
 
 function gazetteers(
@@ -98,11 +104,16 @@ describe("article place extraction helpers", () => {
           "Bouteilles",
           "Canon",
           "Sciences\n\t\tSanté",
+          "Théâtre",
+          "Île-de-France",
+          "France",
+          "Forêt d'Orléans",
           "Stade de La Source",
           "stade de la source",
           "Saint-Jean-de-Braye",
         ],
         ["Saint-Jean-de-Braye"],
+        cities.orleans.landmarkStopwords,
       ),
     ).toEqual([
       { kind: "place", name: "Stade de La Source" },
@@ -215,6 +226,25 @@ describe("news location extraction", () => {
     });
   });
 
+  it("uses the main city as the geocoding scope even when absent from the gazetteer", async () => {
+    let scope: string | undefined;
+    const result = await extractLocation(
+      item("Un événement annoncé à Orléans"),
+      gazetteers([olivetCommune]),
+      undefined,
+      {
+        entities: ["Stade de La Source"],
+        geocodePlace: async (_name, commune) => {
+          scope = commune;
+          return { lat: 47.9, lon: 1.91, category: "leisure" };
+        },
+      },
+    );
+
+    expect(scope).toBe("Orléans");
+    expect(result?.precision).toBe("landmark");
+  });
+
   it("rejects an out-of-radius NLP place and falls back to a mentioned commune", async () => {
     const result = await extractLocation(
       item("Une annonce locale à Olivet"),
@@ -227,6 +257,65 @@ describe("news location extraction", () => {
     );
 
     expect(result).toMatchObject({ name: "Olivet", precision: "commune" });
+  });
+
+  it("rejects a distant-only commune before entity geocoding", async () => {
+    const geocodePlace = vi.fn(async () => ({
+      lat: 47.9,
+      lon: 1.91,
+      category: "highway",
+    }));
+    const result = await extractLocation(
+      item("Informations locales", "https://ici.fr/amilly-un-evenement"),
+      gazetteers([orleansCommune, olivetCommune, amillyCommune]),
+      undefined,
+      { entities: ["avenue de Trévise"], geocodePlace },
+    );
+
+    expect(result).toBeUndefined();
+    expect(geocodePlace).not.toHaveBeenCalled();
+  });
+
+  it("rejects a commune-scoped result in Orléans for a story about Amilly", async () => {
+    const scopes: (string | undefined)[] = [];
+    const result = await extractLocation(
+      {
+        ...item("Amilly : un événement, aussi évoqué à Orléans", "https://ici.fr/amilly/article"),
+        description: "Le sujet concerne Amilly, pas Orléans.",
+      },
+      gazetteers([orleansCommune, olivetCommune, amillyCommune]),
+      undefined,
+      {
+        entities: ["avenue de Trévise"],
+        geocodePlace: async (_name, commune) => {
+          scopes.push(commune);
+          return parseNominatimResult(
+            {
+              lat: 47.9029,
+              lon: 1.9093,
+              category: "highway",
+              boundingbox: ["47.902", "47.904", "1.908", "1.911"],
+              address: { city: "Orléans" },
+            },
+            commune,
+          );
+        },
+      },
+    );
+
+    expect(scopes).toEqual(["Amilly"]);
+    expect(result).toBeUndefined();
+  });
+
+  it("rejects Nominatim results with bounding boxes larger than five kilometers", () => {
+    expect(
+      parseNominatimResult({
+        lat: "47.9",
+        lon: "1.9",
+        category: "leisure",
+        boundingbox: ["47.8", "48.0", "1.8", "2.0"],
+      }),
+    ).toBeUndefined();
   });
 
   it("rejects a BAN result outside department 45 and falls through", async () => {
