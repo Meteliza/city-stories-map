@@ -33,12 +33,31 @@ const saintJeanDeBrayeCommune: CommuneGazetteerEntry = {
   code: "45284",
   centre: { type: "Point", coordinates: [1.9695, 47.9216] },
 };
+const bloisCommune: CommuneGazetteerEntry = {
+  nom: "Blois",
+  code: "41018",
+  centre: {
+    type: "Point",
+    coordinates: [cities.blois.center.lon, cities.blois.center.lat],
+  },
+};
+const lanceCommune: CommuneGazetteerEntry = {
+  nom: "Lancé",
+  code: "41113",
+  centre: { type: "Point", coordinates: [1.0678, 47.6863] },
+};
 
 function gazetteers(
   communes: CommuneGazetteerEntry[] = [orleansCommune, olivetCommune],
   landmarks: LocationGazetteers["landmarks"] = [],
 ): LocationGazetteers {
   return { city: cities.orleans, communes, landmarks };
+}
+
+function bloisGazetteers(
+  communes: CommuneGazetteerEntry[] = [bloisCommune, lanceCommune],
+): LocationGazetteers {
+  return { city: cities.blois, communes, landmarks: [] };
 }
 
 function item(title: string, link = "https://example.test/article"): RssItem {
@@ -128,6 +147,53 @@ describe("article place extraction helpers", () => {
 });
 
 describe("news location extraction", () => {
+  it("does not match a person named Lance to the commune Lancé", async () => {
+    const story = {
+      ...item("Vos commerces et initiatives de novembre 2026"),
+      description: "Cette initiative, gérée par Maureen Lance, se déroule à Blois.",
+    };
+
+    const result = await extractLocation(story, bloisGazetteers());
+
+    expect(result).toMatchObject({ name: "Blois", precision: "commune" });
+  });
+
+  it("matches the accented commune name Lancé", async () => {
+    const result = await extractLocation(item("Une annonce à Lancé"), bloisGazetteers());
+
+    expect(result).toMatchObject({
+      name: "Lancé",
+      lat: 47.6863,
+      lon: 1.0678,
+      precision: "commune",
+    });
+  });
+
+  it("matches hyphenated commune names and apostrophe variants", async () => {
+    const names = [
+      { configured: "Saint-Jean-de-Braye", mentioned: "Saint-Jean-de-Braye" },
+      { configured: "Saint-Jean-de-la-Ruelle", mentioned: "Saint-Jean-de-la-Ruelle" },
+      { configured: "L'Île-Bouchard", mentioned: "L’Île-Bouchard" },
+    ];
+
+    for (const [index, name] of names.entries()) {
+      const commune: CommuneGazetteerEntry = {
+        nom: name.configured,
+        code: `4190${index}`,
+        centre: {
+          type: "Point",
+          coordinates: [cities.blois.center.lon, cities.blois.center.lat],
+        },
+      };
+      const result = await extractLocation(
+        item(`Une annonce à ${name.mentioned}`),
+        bloisGazetteers([bloisCommune, commune]),
+      );
+
+      expect(result?.name).toBe(name.configured);
+    }
+  });
+
   it("geocodes quartier Saint-Marceau street candidates", async () => {
     const candidates: string[] = [];
     const result = await extractLocation(

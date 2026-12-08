@@ -212,6 +212,10 @@ function normalizeInsensitive(value: string): string {
   return foldAccents(value).toLocaleLowerCase("fr");
 }
 
+function normalizeApostrophes(value: string): string {
+  return value.replace(/[’‘ʼ]/gu, "'");
+}
+
 interface NominatimSearchResult {
   lat?: unknown;
   lon?: unknown;
@@ -263,8 +267,8 @@ export function parseNominatimResult(
 }
 
 function hasWholeWord(text: string, word: string, caseSensitive: boolean): boolean {
-  const source = caseSensitive ? foldAccents(text) : normalizeInsensitive(text);
-  const target = caseSensitive ? foldAccents(word) : normalizeInsensitive(word);
+  const source = caseSensitive ? normalizeApostrophes(text) : normalizeInsensitive(text);
+  const target = caseSensitive ? normalizeApostrophes(word) : normalizeInsensitive(word);
   const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const expression = new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, "u");
   return expression.test(source);
