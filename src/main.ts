@@ -209,6 +209,7 @@ function preciseHistoryDate(value: string | undefined): string | undefined {
       ...(day !== undefined ? { day: "numeric" as const } : {}),
       month: "long",
       year: "numeric",
+      timeZone: "UTC",
       ...(year <= 0 ? { era: "short" as const } : {}),
     },
   );
