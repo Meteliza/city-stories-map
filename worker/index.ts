@@ -22,7 +22,7 @@ interface WikipediaResponse {
 
 const CACHE_TTL = 86_400;
 const WIKIDATA_USER_AGENT =
-  "CityStoriesMap/0.1 (https://github.com/city-stories-map/city-stories-map; qmuooo@gmail.com)";
+  "CityStoriesMap/0.1 (https://github.com/Meteliza/city-stories-map; qmuooo@gmail.com)";
 
 function jsonResponse(data: unknown, status = 200, headers?: HeadersInit): Response {
   return new Response(JSON.stringify(data), {
