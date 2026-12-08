@@ -46,6 +46,7 @@ export const cities: Record<string, City> = {
       "Val de Loire",
       "Île-de-France",
       "France",
+      "Université de Tours",
       "Forêt d'Orléans",
     ],
     newsLandmarks: [
@@ -189,7 +190,11 @@ export const cities: Record<string, City> = {
         lat: 47.3772326,
         lon: 0.722104,
       },
-      { names: ["site des Tanneurs"], lat: 47.3963425, lon: 0.6816572 },
+      {
+        names: ["site des Tanneurs", "fac des Tanneurs", "Tanneurs"],
+        lat: 47.3963425,
+        lon: 0.6816572,
+      },
       { names: ["Cathédrale Saint-Gatien"], lat: 47.3955824, lon: 0.6944564 },
       { names: ["Basilique Saint-Martin"], lat: 47.3929032, lon: 0.6829664 },
       {

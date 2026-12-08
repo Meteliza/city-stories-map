@@ -7,6 +7,7 @@ import {
 import {
   extractLocation,
   isAllowedFeedLink,
+  placeEntityCandidates,
   type CommuneGazetteerEntry,
   type LocationGazetteers,
 } from "../worker/news";
@@ -110,6 +111,46 @@ describe("city landmark matching", () => {
       name: "Maison de la Magie",
       lat: 47.5864318,
       lon: 1.3331262,
+      precision: "landmark",
+    });
+  });
+
+  it("filters the Tours university entity and resolves the Tanneurs landmark", async () => {
+    expect(
+      placeEntityCandidates(["université de Tours"], [], cities.tours.landmarkStopwords),
+    ).toEqual([]);
+
+    const city = cities.tours;
+    const result = await extractLocation(
+      {
+        title:
+          "Après l'évacuation des Tanneurs, violente passe d'armes entre un syndicat et l'Université de Tours",
+        link: "https://example.test/tours-article",
+        pubDate: "2026-11-01T12:00:00.000Z",
+        description: "",
+      },
+      {
+        city,
+        communes: [
+          {
+            nom: city.name,
+            code: "37261",
+            centre: {
+              type: "Point",
+              coordinates: [city.center.lon, city.center.lat],
+            },
+          },
+        ],
+        landmarks: [],
+      },
+      undefined,
+      { entities: ["université de Tours"] },
+    );
+
+    expect(result).toMatchObject({
+      name: "site des Tanneurs",
+      lat: 47.3963425,
+      lon: 0.6816572,
       precision: "landmark",
     });
   });
