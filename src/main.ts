@@ -2,10 +2,12 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { FeatureCollection, Point } from "geojson";
 import { cities, defaultCity } from "./shared/cities";
+import { capitalizeFirstCharacter } from "./shared/text";
 import type { PlacesCollection, PlaceProperties, StoryCategory } from "../worker/features";
 import "./style.css";
 
 const city = cities[defaultCity];
+const clusterMaxZoom = 16;
 const map = new maplibregl.Map({
   container: "map",
   style: "https://tiles.openfreemap.org/styles/liberty",
@@ -17,6 +19,10 @@ map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom
 
 const status = document.querySelector<HTMLParagraphElement>("#map-status")!;
 const storyPanel = document.querySelector<HTMLElement>("#story-panel")!;
+const storyList = document.querySelector<HTMLElement>("#story-list")!;
+const storyListTitle = document.querySelector<HTMLHeadingElement>("#story-list-title")!;
+const storyListItems = document.querySelector<HTMLDivElement>("#story-list-items")!;
+const storyDetail = document.querySelector<HTMLElement>("#story-detail")!;
 const titleElement = document.querySelector<HTMLHeadingElement>("#story-title")!;
 const categoryElement = document.querySelector<HTMLParagraphElement>("#story-category")!;
 const yearElement = document.querySelector<HTMLParagraphElement>("#story-year")!;
@@ -26,13 +32,19 @@ const imageElement = document.querySelector<HTMLImageElement>("#story-image")!;
 const wikipediaLink = document.querySelector<HTMLAnchorElement>("#wikipedia-link")!;
 const wikidataLink = document.querySelector<HTMLAnchorElement>("#wikidata-link")!;
 const closeButton = document.querySelector<HTMLButtonElement>("#close-story")!;
+const backToListButton = document.querySelector<HTMLButtonElement>("#back-to-list")!;
 const checkboxes = [...document.querySelectorAll<HTMLInputElement>('input[name="category"]')];
 
 let collection: PlacesCollection | undefined;
 let activeStoryId: string | undefined;
+let listStories: PlaceProperties[] | undefined;
 
 function categoryName(category: StoryCategory): string {
   return category === "event" ? "Event" : category === "heritage" ? "Heritage" : "Place";
+}
+
+function formatYear(year: number): string {
+  return year < 0 ? `${Math.abs(year)} BCE` : String(year);
 }
 
 function selectedCategories(): StoryCategory[] {
@@ -61,19 +73,18 @@ function setLink(link: HTMLAnchorElement, href: string | undefined): void {
   }
 }
 
-function showStory(properties: PlaceProperties): void {
+function showStory(properties: PlaceProperties, fromList = false): void {
+  if (!fromList) listStories = undefined;
   activeStoryId = properties.id;
+  storyList.hidden = true;
+  storyDetail.hidden = false;
+  backToListButton.hidden = !fromList;
   storyPanel.classList.add("is-open");
   storyPanel.setAttribute("aria-hidden", "false");
-  titleElement.textContent = properties.title;
+  titleElement.textContent = capitalizeFirstCharacter(properties.title);
   categoryElement.textContent = categoryName(properties.category);
   categoryElement.dataset.category = properties.category;
-  yearElement.textContent =
-    properties.year === undefined
-      ? ""
-      : properties.year < 0
-        ? `${Math.abs(properties.year)} BCE`
-        : String(properties.year);
+  yearElement.textContent = properties.year === undefined ? "" : formatYear(properties.year);
   yearElement.hidden = properties.year === undefined;
   descriptionElement.textContent = properties.description ?? "";
   imageElement.hidden = !properties.image;
@@ -87,12 +98,16 @@ function showStory(properties: PlaceProperties): void {
   } else {
     imageElement.removeAttribute("src");
   }
-  summaryElement.textContent = properties.description ?? "";
+  summaryElement.textContent = "";
+  summaryElement.hidden = true;
+  summaryElement.classList.remove("is-loading");
   setLink(wikipediaLink, properties.wikipediaUrl);
   setLink(wikidataLink, properties.wikidataUrl);
 
   if (!properties.wikipediaTitle) return;
   summaryElement.textContent = "Loading Wikipedia summary…";
+  summaryElement.classList.add("is-loading");
+  summaryElement.hidden = false;
   const params = new URLSearchParams({ title: properties.wikipediaTitle, city: city.id });
   void fetch(`/api/summary?${params}`)
     .then(async (response) => {
@@ -105,7 +120,11 @@ function showStory(properties: PlaceProperties): void {
     })
     .then((summary) => {
       if (activeStoryId !== properties.id) return;
-      summaryElement.textContent = summary.extract || properties.description || "";
+      summaryElement.classList.remove("is-loading");
+      const extract = summary.extract?.trim() ?? "";
+      const description = properties.description?.trim() ?? "";
+      summaryElement.textContent = extract && extract !== description ? extract : "";
+      summaryElement.hidden = !summaryElement.textContent;
       if (!properties.image && summary.thumbnail) {
         imageElement.src = summary.thumbnail;
         imageElement.alt = properties.title;
@@ -115,18 +134,62 @@ function showStory(properties: PlaceProperties): void {
     })
     .catch(() => {
       if (activeStoryId === properties.id) {
-        summaryElement.textContent = properties.description ?? "";
+        summaryElement.classList.remove("is-loading");
+        summaryElement.textContent = "";
+        summaryElement.hidden = true;
       }
     });
 }
 
+function showStoryList(stories: PlaceProperties[]): void {
+  if (stories.length === 0) return;
+  activeStoryId = undefined;
+  listStories = stories;
+  storyDetail.hidden = true;
+  storyList.hidden = false;
+  backToListButton.hidden = true;
+  storyListTitle.textContent = `${stories.length} stories here`;
+  storyListItems.replaceChildren();
+  for (const properties of stories) {
+    const button = document.createElement("button");
+    button.className = "story-list-item";
+    button.type = "button";
+
+    const dot = document.createElement("span");
+    dot.className = "story-list-dot";
+    dot.dataset.category = properties.category;
+    dot.setAttribute("aria-hidden", "true");
+
+    const title = document.createElement("span");
+    title.className = "story-list-title";
+    title.textContent = capitalizeFirstCharacter(properties.title);
+    button.append(dot, title);
+
+    if (properties.year !== undefined) {
+      const year = document.createElement("span");
+      year.className = "story-list-year";
+      year.textContent = formatYear(properties.year);
+      button.append(year);
+    }
+
+    button.addEventListener("click", () => showStory(properties, true));
+    storyListItems.append(button);
+  }
+  storyPanel.classList.add("is-open");
+  storyPanel.setAttribute("aria-hidden", "false");
+}
+
 function closeStory(): void {
   activeStoryId = undefined;
+  listStories = undefined;
   storyPanel.classList.remove("is-open");
   storyPanel.setAttribute("aria-hidden", "true");
 }
 
 closeButton.addEventListener("click", closeStory);
+backToListButton.addEventListener("click", () => {
+  if (listStories) showStoryList(listStories);
+});
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeStory();
 });
@@ -155,8 +218,8 @@ map.on("load", async () => {
       type: "geojson",
       data: collection as FeatureCollection,
       cluster: true,
-      clusterRadius: 48,
-      clusterMaxZoom: 15,
+      clusterRadius: 40,
+      clusterMaxZoom,
     });
     map.addLayer({
       id: "clusters",
@@ -208,9 +271,18 @@ map.on("load", async () => {
       if (!feature) return;
       const clusterId = feature.properties?.cluster_id as number;
       const source = map.getSource("places") as maplibregl.GeoJSONSource;
-      void source.getClusterExpansionZoom(clusterId).then((zoom) => {
+      const currentZoom = map.getZoom();
+      void source.getClusterExpansionZoom(clusterId).then(async (zoom) => {
         const coordinates = (feature.geometry as Point).coordinates as [number, number];
-        map.easeTo({ center: coordinates, zoom });
+        if (zoom > clusterMaxZoom || currentZoom >= clusterMaxZoom) {
+          const leaves = await source.getClusterLeaves(clusterId, 100, 0);
+          const stories = leaves.flatMap((leaf) =>
+            leaf.properties ? [leaf.properties as PlaceProperties] : [],
+          );
+          showStoryList(stories);
+        } else {
+          map.easeTo({ center: coordinates, zoom });
+        }
       });
     });
     map.on("click", "places", (event) => {

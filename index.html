@@ -42,16 +42,23 @@
       </section>
       <aside id="story-panel" class="story-panel" aria-label="Story details" aria-hidden="true">
         <button id="close-story" class="close-story" type="button" aria-label="Close story">×</button>
-        <img id="story-image" class="story-image" alt="" hidden />
-        <p id="story-category" class="story-category"></p>
-        <h2 id="story-title"></h2>
-        <p id="story-year" class="story-year"></p>
-        <p id="story-description" class="story-description"></p>
-        <p id="story-summary" class="story-summary"></p>
-        <nav class="story-links" aria-label="Story sources">
-          <a id="wikipedia-link" target="_blank" rel="noopener noreferrer" hidden>Wikipedia ↗</a>
-          <a id="wikidata-link" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>
-        </nav>
+        <button id="back-to-list" class="back-to-list" type="button" hidden>← Back to list</button>
+        <section id="story-list" class="story-list" aria-label="Stories at this location" hidden>
+          <h2 id="story-list-title"></h2>
+          <div id="story-list-items" class="story-list-items"></div>
+        </section>
+        <section id="story-detail" class="story-detail">
+          <img id="story-image" class="story-image" alt="" hidden />
+          <p id="story-category" class="story-category"></p>
+          <h2 id="story-title"></h2>
+          <p id="story-year" class="story-year"></p>
+          <p id="story-description" class="story-description"></p>
+          <p id="story-summary" class="story-summary" aria-live="polite" hidden></p>
+          <nav class="story-links" aria-label="Story sources">
+            <a id="wikipedia-link" target="_blank" rel="noopener noreferrer" hidden>Wikipedia ↗</a>
+            <a id="wikidata-link" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>
+          </nav>
+        </section>
       </aside>
       <footer class="map-attribution">
         Data © Wikidata (CC0) · Wikipedia (CC BY-SA)<br />

@@ -17,6 +17,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body,
 #app,
@@ -207,6 +211,94 @@ h1 span {
   line-height: 1;
 }
 
+.back-to-list {
+  display: block;
+  margin: 0 0 13px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: #486657;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.back-to-list:hover {
+  text-decoration: underline;
+}
+
+.story-list {
+  min-height: 0;
+}
+
+.story-list h2 {
+  margin-bottom: 15px;
+}
+
+.story-list-items {
+  display: grid;
+  max-height: calc(100vh - 220px);
+  gap: 7px;
+  overflow-y: auto;
+  padding-right: 3px;
+}
+
+.story-list-item {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fffefa;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.story-list-item:hover,
+.story-list-item:focus-visible {
+  border-color: #bfc9bf;
+  background: #f8f7f1;
+}
+
+.story-list-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.story-list-dot[data-category="event"] {
+  background: #c85146;
+}
+
+.story-list-dot[data-category="heritage"] {
+  background: #c48a32;
+}
+
+.story-list-dot[data-category="place"] {
+  background: #4c83a1;
+}
+
+.story-list-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.story-list-year {
+  flex: 0 0 auto;
+  color: #8c734d;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 .story-image {
   display: block;
   width: calc(100% + 48px);
@@ -277,6 +369,13 @@ h1 span {
 
 .story-summary {
   margin: 15px 0 0;
+}
+
+.story-summary.is-loading {
+  margin-top: 12px;
+  color: #858a83;
+  font-size: 12px;
+  font-style: italic;
 }
 
 .story-links {
@@ -388,6 +487,10 @@ h1 span {
     padding: 22px 22px max(22px, env(safe-area-inset-bottom));
     border-radius: 18px 18px 0 0;
     transform: translateY(18px);
+  }
+
+  .story-list-items {
+    max-height: calc(74vh - 120px);
   }
 
   .story-image {
