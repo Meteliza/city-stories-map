@@ -5,18 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Explore Orléans through its history, heritage, and today's local news."
+      content="Explore local history, heritage, and today's news."
     />
     <meta name="theme-color" content="#f7f5f0" />
-    <title>Orléans — Stories Around You</title>
+    <title>Stories Around You</title>
   </head>
   <body>
     <main id="app">
-      <div id="map" aria-label="Interactive map of stories around Orléans"></div>
+      <div id="map" aria-label="Interactive map of local stories"></div>
       <section class="map-panel" aria-label="Map controls">
         <p class="eyebrow">A city, told through its stories</p>
-        <h1>Orléans <span>— stories around you</span></h1>
-        <p class="panel-intro">Explore local history and the news shaping Orléans today.</p>
+        <h1><span id="city-name"></span><span>— stories around you</span></h1>
+        <label class="city-select-label" for="city-select">City</label>
+        <select id="city-select" class="city-select"></select>
+        <p id="panel-intro" class="panel-intro"></p>
         <p id="map-status" class="map-status" role="status">Finding stories…</p>
         <fieldset class="category-filters">
           <legend>Show stories</legend>
@@ -99,8 +101,8 @@
         </div>
       </section>
       <footer class="map-attribution">
-        Data © Wikidata (CC0) · Wikipedia (CC BY-SA) · News: France 3 Centre-Val de Loire,
-        ici Orléans, Magcentre (headlines &amp; excerpts, linked to source)<br />
+        Data © Wikidata (CC0) · Wikipedia (CC BY-SA) · News: <span id="news-sources"></span>
+        (headlines &amp; excerpts, linked to source)<br />
         Geocoding: BAN / geo.api.gouv.fr (Etalab) · Nominatim / OpenStreetMap (self-hosted version) · Map © OpenFreeMap / OpenStreetMap contributors (ODbL)
       </footer>
     </main>

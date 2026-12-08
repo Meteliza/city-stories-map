@@ -7,9 +7,33 @@ import type { PlacesCollection, PlaceProperties, StoryCategory } from "../worker
 import type { NewsCollection, NewsFeature, NewsProperties } from "../worker/news";
 import "./style.css";
 
-const city = cities[defaultCity];
+const city = cities[new URLSearchParams(location.search).get("city") ?? ""] ?? cities[defaultCity];
 const clusterMaxZoom = 16;
 const currentYear = new Date().getFullYear();
+const citySelect = document.querySelector<HTMLSelectElement>("#city-select")!;
+for (const configuredCity of Object.values(cities)) {
+  const option = document.createElement("option");
+  option.value = configuredCity.id;
+  option.textContent = configuredCity.name;
+  citySelect.append(option);
+}
+citySelect.value = city.id;
+citySelect.addEventListener("change", () => {
+  window.location.assign(`?city=${encodeURIComponent(citySelect.value)}`);
+});
+document.title = `${city.name} — Stories Around You`;
+document.querySelector<HTMLMetaElement>('meta[name="description"]')!.content =
+  `Explore ${city.name} through its history, heritage, and today's local news.`;
+document.querySelector<HTMLElement>("#city-name")!.textContent = city.name;
+document.querySelector<HTMLParagraphElement>("#panel-intro")!.textContent =
+  `Explore local history and the news shaping ${city.name} today.`;
+document.querySelector<HTMLElement>("#map")!.setAttribute(
+  "aria-label",
+  `Interactive map of stories around ${city.name}`,
+);
+document.querySelector<HTMLElement>("#news-sources")!.textContent = city.newsFeeds
+  .map((feed) => feed.name)
+  .join(", ");
 const map = new maplibregl.Map({
   container: "map",
   style: "https://tiles.openfreemap.org/styles/liberty",
