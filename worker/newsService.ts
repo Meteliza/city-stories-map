@@ -21,6 +21,7 @@ import {
   type NominatimPlaceResult,
   type RssItem,
 } from "./news";
+import type { NewsArchive } from "./newsArchive";
 
 interface StoredNewsItem extends NewsProperties {
   lat: number;
@@ -54,6 +55,7 @@ interface BanFeature {
 }
 
 export interface RefreshNewsOptions {
+  archive?: NewsArchive;
   nlpUrl?: string;
   nominatimUrl?: string;
   nominatimMinIntervalMs?: string;
@@ -465,7 +467,20 @@ export async function refreshNews(
     items: keptItems,
   };
   await kv.put(newsKey(city), JSON.stringify(stored));
-  return asCollection(stored);
+  const collection = asCollection(stored);
+  if (options.archive) {
+    try {
+      await options.archive.upsert(city.id, collection.features);
+    } catch (error) {
+      console.error(`News archive upsert failed for ${city.id}`, error);
+    }
+    try {
+      await options.archive.remove(city.id, [...outOfAreaDropped]);
+    } catch (error) {
+      console.error(`News archive removal failed for ${city.id}`, error);
+    }
+  }
+  return collection;
 }
 
 export async function getNews(
