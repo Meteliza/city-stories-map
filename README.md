@@ -58,7 +58,7 @@ The public Nominatim usage policy restricts scripts run at regular intervals to 
 
 ### News archive (self-hosted)
 
-On ARM64 hosts, set `POSTGIS_IMAGE=imresamu/postgis:16-3.5-alpine`.
+Both the NLP and PostGIS images work on ARM64. On ARM64 hosts, set `POSTGIS_IMAGE=imresamu/postgis:16-3.5-alpine` to select the compatible PostGIS image.
 
 Compose uses PostGIS to retain refreshed news indefinitely. `NEWS_RETENTION_DAYS` and `NEWS_MAX_ITEMS` limit only the rolling KV collection, not the archive. Query the archive with `from` and `to` dates or ISO timestamps (`to` is inclusive), `bbox` in west,south,east,north order, and `limit` (default 500, maximum 2000). For example:
 
