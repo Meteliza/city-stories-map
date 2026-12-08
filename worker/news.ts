@@ -575,18 +575,20 @@ export async function extractLocation(
         gazetteers.city.landmarkStopwords,
       )
     : [];
-  const entityCommune = entityCandidates
+  const entityCommunes = entityCandidates
     .filter(({ kind }) => kind === "commune")
     .map((candidate) =>
       gazetteers.communes.find(
         (commune) => normalizeInsensitive(commune.nom) === normalizeInsensitive(candidate.name),
       ),
     )
-    .find(
-      (commune): commune is CommuneGazetteerEntry =>
-        commune !== undefined && communeIsWithinNewsRadius(commune, gazetteers),
-    );
-  const scopeCommune = localArticleCommunes[0] ?? entityCommune;
+    .filter((commune): commune is CommuneGazetteerEntry => commune !== undefined);
+  const firstLocalEntityCommune = entityCommunes.find((commune) =>
+    communeIsWithinNewsRadius(commune, gazetteers),
+  );
+  const firstEntityCommune = entityCommunes[0];
+  const scopeCommune =
+    localArticleCommunes[0] ?? firstLocalEntityCommune ?? firstEntityCommune;
   const communeMatches = matchingCommunes(item, gazetteers);
   const street = streetCandidate(text);
   if (street) {

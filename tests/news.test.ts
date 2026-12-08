@@ -308,6 +308,26 @@ describe("news location extraction", () => {
     expect(geocodePlace).not.toHaveBeenCalled();
   });
 
+  it("scopes a distant entity commune to prevent a local street namesake", async () => {
+    const scopes: (string | undefined)[] = [];
+    const result = await extractLocation(
+      item("Informations culturelles"),
+      gazetteers([orleansCommune, olivetCommune, amillyCommune]),
+      undefined,
+      {
+        entities: ["Amilly", "avenue de Trévise"],
+        geocodePlace: async (_name, commune) => {
+          scopes.push(commune);
+          return undefined;
+        },
+      },
+    );
+
+    expect(scopes).toEqual(["Amilly"]);
+    expect(result).toBeUndefined();
+    expect(result?.name).not.toBe("avenue de Trévise");
+  });
+
   it("rejects a distant-only story before matching a news alias", async () => {
     const result = await extractLocation(
       item("Amilly : un événement au Zénith", "https://ici.fr/amilly-un-evenement"),
