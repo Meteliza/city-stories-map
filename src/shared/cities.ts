@@ -46,7 +46,6 @@ export const cities: Record<string, City> = {
       "Val de Loire",
       "Île-de-France",
       "France",
-      "Université de Tours",
       "Forêt d'Orléans",
     ],
     newsLandmarks: [
@@ -157,6 +156,7 @@ export const cities: Record<string, City> = {
       "Val de Loire",
       "Île-de-France",
       "France",
+      "Université de Tours",
     ],
     newsLandmarks: [
       { names: ["Gare de Tours"], lat: 47.3892107, lon: 0.6931425 },
