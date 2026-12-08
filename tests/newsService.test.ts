@@ -57,7 +57,7 @@ function stubFetch(
   published: string,
   options: { articleRedirects?: Record<string, string>; nlpEntities?: string[] } = {},
 ) {
-  const fetchStub = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+  const fetchStub = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
     const url = requestUrl(input);
     if (url.hostname === "feed.test") {
       return new Response(rss(title, published), { status: 200 });
