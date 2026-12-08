@@ -74,6 +74,8 @@ const DAY_SECONDS = 24 * 60 * 60;
 const NEWS_DATA_VERSION = 2;
 const NEWS_USER_AGENT =
   "Mozilla/5.0 (compatible; CityStoriesMap/0.1; +https://github.com/Meteliza/city-stories-map)";
+let nominatimLastRequestAt = 0;
+let nominatimRequestQueue = Promise.resolve();
 
 function normalizePlaceName(value: string): string {
   return value
@@ -186,8 +188,6 @@ function makeNominatimGeocoder(
   const minIntervalMs = positiveInteger(minIntervalMsOption, 15_000);
   const maxLookups = positiveInteger(maxLookupsOption, 10);
   let callCount = 0;
-  let lastRequestAt = 0;
-  let requestQueue = Promise.resolve();
 
   return (name, commune) => {
     const normalizedName = normalizePlaceName(name);
@@ -202,12 +202,12 @@ function makeNominatimGeocoder(
       if (callCount >= maxLookups) return undefined;
       callCount += 1;
 
-      const scheduledRequest = requestQueue.then(async () => {
-        const delay = lastRequestAt + minIntervalMs - Date.now();
+      const scheduledRequest = nominatimRequestQueue.then(async () => {
+        const delay = nominatimLastRequestAt + minIntervalMs - Date.now();
         if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
-        lastRequestAt = Date.now();
+        nominatimLastRequestAt = Date.now();
       });
-      requestQueue = scheduledRequest.then(
+      nominatimRequestQueue = scheduledRequest.then(
         () => undefined,
         () => undefined,
       );
