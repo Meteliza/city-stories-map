@@ -1,6 +1,6 @@
 # City Stories Map
 
-City Stories Map is an interactive map of historical events, heritage, places, and contemporary news around a city. Orléans, France is the first city, with more cities designed to be added through the shared city configuration.
+City Stories Map is an interactive map of historical events, heritage, places, and contemporary news in Orléans, Tours, and Blois, France. More cities can be added through the shared city configuration.
 
 ## Run locally
 
@@ -81,9 +81,9 @@ The `NEWS` KV namespace stores refreshed RSS excerpts, commune gazetteers, and c
 ## Data sources and licenses
 
 - **Wikidata**: place metadata, coordinates, and historical-event records, available under [CC0](https://www.wikidata.org/wiki/Wikidata:Copyright).
-- **Curated Orléans history**: a set of dated local events maintained in `worker/data/orleans-history.json`.
+- **Curated city histories**: dated local events maintained in `worker/data/*-history.json`.
 - **Wikipedia**: article summaries and descriptions, licensed under [CC BY-SA](https://en.wikipedia.org/wiki/Wikipedia:Copyrights).
-- **Local news**: headlines and short excerpts from France 3 Centre-Val de Loire, ici Orléans, and Magcentre, linked to each publisher's article. RSS titles, excerpts of up to 280 characters, publication dates, locations, and links are stored. When optional NLP enrichment is enabled, article HTML is used transiently for place extraction; only the resulting entity strings are stored, never the article text.
+- **Local news**: headlines and short excerpts from the RSS publishers configured for each city, linked to each publisher's article. RSS titles, excerpts of up to 280 characters, publication dates, locations, and links are stored. When optional NLP enrichment is enabled, article HTML is used transiently for place extraction; only the resulting entity strings are stored, never the article text.
 - **Geocoding**: street lookup uses the Base Adresse Nationale (BAN); commune data comes from [geo.api.gouv.fr](https://geo.api.gouv.fr/), both under Etalab's open-data terms.
 - **OpenFreeMap / OpenStreetMap**: basemap tiles and geographic data, under the [ODbL](https://www.openstreetmap.org/copyright). Attribution is displayed on the map.
 - **City Stories Map**: MIT License; see [`LICENSE`](./LICENSE).
@@ -92,11 +92,11 @@ Wikidata and Wikipedia results are fetched on demand and cached at the Worker fo
 
 ## Adding a city
 
-Add a city entry in `src/shared/cities.ts` with its Wikidata ID, center, zoom, search radius, Wikipedia language, department code, news radius, and RSS feeds. The API accepts only configured city IDs; clients cannot supply arbitrary coordinates.
+Add a city entry in `src/shared/cities.ts` with its Wikidata ID, center, zoom, search radius, Wikipedia language, department code, news radius, landmarks, and RSS feeds. Optionally add dated local events in `worker/data/<city-id>-history.json` and register that file in `worker/index.ts`. The API accepts only configured city IDs; clients cannot supply arbitrary coordinates.
 
 ## 中文
 
-City Stories Map 是一款探索城市历史、文化遗产、地点与本地新闻的互动地图，首个城市为法国奥尔良。地图和 API 由同一个 Cloudflare Worker 提供。
+City Stories Map 是一款探索法国奥尔良、图尔和布卢瓦的城市历史、文化遗产、地点与本地新闻的互动地图。地图和 API 由同一个 Cloudflare Worker 提供。
 
 本地运行需要 Node.js 22：执行 `npm ci`、`npm run build`，然后运行 `npm run dev`。新闻通过 RSS 标题和短摘录展示，并链接到原文；启用可选 NLP 时，文章文本仅临时用于地点抽取，不会保存。部署前请先登录 Cloudflare，再运行 `npm run deploy`。
 
