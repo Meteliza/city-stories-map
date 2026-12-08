@@ -470,7 +470,10 @@ export async function refreshNews(
   const collection = asCollection(stored);
   if (options.archive) {
     try {
-      await options.archive.upsert(city.id, collection.features);
+      await options.archive.upsert(
+        city.id,
+        [...items.values()].map(featureFromStored),
+      );
     } catch (error) {
       console.error(`News archive upsert failed for ${city.id}`, error);
     }
