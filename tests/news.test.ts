@@ -83,6 +83,17 @@ describe("RSS parsing", () => {
     ]);
   });
 
+  it("decodes entity-escaped description HTML and non-breaking spaces", () => {
+    const result = parseRss(`<rss><channel><item>
+      <title>Local news</title>
+      <link>https://example.test/article</link>
+      <pubDate>Tue, 05 Nov 2024 06:00:00 GMT</pubDate>
+      <description>&lt;p&gt;à&amp;nbsp;Blois &amp;amp; Vienne&lt;/p&gt;</description>
+    </item></channel></rss>`);
+
+    expect(result[0]?.description).toBe("à Blois & Vienne");
+  });
+
   it("limits RSS excerpts to 280 characters with an ellipsis", () => {
     const result = truncateSummary("x".repeat(281));
     expect(result).toHaveLength(280);

@@ -142,9 +142,12 @@ function decodeEntities(value: string): string {
 }
 
 function plainText(value: string): string {
-  return decodeEntities(value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, "$1"))
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
-    .replace(/<[^>]*>/g, " ")
+  return decodeEntities(
+    decodeEntities(value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, "$1"))
+      .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+      .replace(/<[^>]*>/g, " "),
+  )
+    .replace(/\u00a0/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
