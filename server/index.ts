@@ -5,9 +5,7 @@ import { extname, resolve, sep } from "node:path";
 import worker, { type Env } from "../worker/index";
 
 const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl) throw new Error("DATABASE_URL is required");
-
-const sql = postgres(databaseUrl);
+const sql = databaseUrl ? postgres(databaseUrl) : postgres();
 await sql`
   CREATE TABLE IF NOT EXISTS kv (
     key text PRIMARY KEY,

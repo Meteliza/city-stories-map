@@ -44,7 +44,8 @@ Compose sets `NLP_URL=http://nlp:8000` to enable article-derived place extractio
 
 Available environment variables:
 
-- `DATABASE_URL`: PostgreSQL connection string (set by Compose from `POSTGRES_PASSWORD`).
+- `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`: PostgreSQL connection settings; Compose sets these for the app, with `PGPASSWORD` sourced from `POSTGRES_PASSWORD`.
+- `POSTGRES_PASSWORD`: Compose database password, default `local-dev-only`; change it before exposing the database beyond the Compose network.
 - `PORT`: app port, default `8080`.
 - `NLP_URL`: NLP service base URL; unset disables article fetching and entity extraction.
 - `NOMINATIM_URL`: geocoder base URL, default `https://nominatim.openstreetmap.org`; only used when `NLP_URL` is set.
