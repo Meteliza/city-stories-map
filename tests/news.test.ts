@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cities } from "../src/shared/cities";
 import {
   extractLocation,
+  isAllowedFeedLink,
   parseRss,
   truncateSummary,
   type CommuneGazetteerEntry,
@@ -54,6 +55,22 @@ describe("RSS parsing", () => {
     const result = truncateSummary("x".repeat(281));
     expect(result).toHaveLength(280);
     expect(result.endsWith("…")).toBe(true);
+  });
+
+  it("accepts HTTP(S) links on an allowed host or its subdomains", () => {
+    expect(isAllowedFeedLink("https://franceinfo.fr/article", ["franceinfo.fr"])).toBe(true);
+    expect(
+      isAllowedFeedLink("https://france3-regions.franceinfo.fr/article", ["franceinfo.fr"]),
+    ).toBe(true);
+    expect(isAllowedFeedLink("http://www.ici.fr/article", ["ici.fr"])).toBe(true);
+  });
+
+  it("rejects unsupported protocols, malformed URLs, and lookalike hosts", () => {
+    expect(isAllowedFeedLink("ftp://franceinfo.fr/article", ["franceinfo.fr"])).toBe(false);
+    expect(isAllowedFeedLink("/article", ["franceinfo.fr"])).toBe(false);
+    expect(
+      isAllowedFeedLink("https://franceinfo.fr.attacker.test/article", ["franceinfo.fr"]),
+    ).toBe(false);
   });
 });
 

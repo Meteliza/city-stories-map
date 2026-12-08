@@ -170,6 +170,23 @@ export function parseRss(xml: string): RssItem[] {
   return items;
 }
 
+export function isAllowedFeedLink(link: string, allowedHosts: string[]): boolean {
+  try {
+    const url = new URL(link);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+    const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+    return allowedHosts.some((host) => {
+      const allowedHost = host.trim().toLowerCase().replace(/\.$/, "");
+      return (
+        allowedHost.length > 0 &&
+        (hostname === allowedHost || hostname.endsWith(`.${allowedHost}`))
+      );
+    });
+  } catch {
+    return false;
+  }
+}
+
 function foldAccents(value: string): string {
   return value.normalize("NFD").replace(/\p{M}/gu, "");
 }

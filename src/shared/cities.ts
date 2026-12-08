@@ -21,6 +21,7 @@ export interface City {
     id: string;
     name: string;
     url: string;
+    linkHosts: string[];
   }[];
 }
 
@@ -117,16 +118,19 @@ export const cities: Record<string, City> = {
         id: "france3",
         name: "France 3 Centre-Val de Loire",
         url: "https://france3-regions.franceinfo.fr/centre-val-de-loire/loiret/orleans/rss",
+        linkHosts: ["franceinfo.fr"],
       },
       {
         id: "ici",
         name: "ici Orléans",
         url: "https://www.francebleu.fr/rss/orleans/a-la-une.xml",
+        linkHosts: ["ici.fr", "francebleu.fr"],
       },
       {
         id: "magcentre",
         name: "Magcentre",
         url: "https://www.magcentre.fr/feed/",
+        linkHosts: ["magcentre.fr"],
       },
     ],
   },

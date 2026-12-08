@@ -2,6 +2,7 @@ import type { City } from "../src/shared/cities";
 import type { PlacesCollection } from "./features";
 import {
   extractLocation,
+  isAllowedFeedLink,
   parseRss,
   stableNewsId,
   truncateSummary,
@@ -237,7 +238,12 @@ export async function refreshNews(
   const feeds = await Promise.all(
     city.newsFeeds.map(async (feed) => {
       try {
-        return { feed, items: parseRss(await fetchFeed(feed.url)) };
+        return {
+          feed,
+          items: parseRss(await fetchFeed(feed.url)).filter((item) =>
+            isAllowedFeedLink(item.link, feed.linkHosts),
+          ),
+        };
       } catch {
         return { feed, items: [] as RssItem[] };
       }
