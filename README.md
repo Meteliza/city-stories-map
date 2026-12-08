@@ -58,9 +58,9 @@ The public Nominatim usage policy restricts scripts run at regular intervals to 
 
 ### News archive (self-hosted)
 
-Compose uses PostGIS to retain refreshed news indefinitely. `NEWS_RETENTION_DAYS` and `NEWS_MAX_ITEMS` limit only the rolling KV collection, not the archive. Query the archive with `from` and `to` dates or ISO timestamps (`to` is inclusive), `bbox` in west,south,east,north order, and `limit` (default 500, maximum 2000). For example:
-
 On ARM64 hosts, set `POSTGIS_IMAGE=imresamu/postgis:16-3.5-alpine`.
+
+Compose uses PostGIS to retain refreshed news indefinitely. `NEWS_RETENTION_DAYS` and `NEWS_MAX_ITEMS` limit only the rolling KV collection, not the archive. Query the archive with `from` and `to` dates or ISO timestamps (`to` is inclusive), `bbox` in west,south,east,north order, and `limit` (default 500, maximum 2000). For example:
 
 ```sh
 curl "http://localhost:8080/api/news?city=orleans&from=2025-01-01&to=2025-06-30&bbox=1.89,47.89,1.93,47.91&limit=100"
