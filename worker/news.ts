@@ -560,7 +560,7 @@ export async function extractLocation(
   );
   if (extra && articleCommunes.length > 0 && localArticleCommunes.length === 0) return undefined;
 
-  const communeNames = extra
+  const entityCommuneNames = extra
     ? gazetteers.communes
         .filter(
           (commune) =>
@@ -571,7 +571,7 @@ export async function extractLocation(
   const entityCandidates = extra
     ? placeEntityCandidates(
         extra.entities ?? [],
-        communeNames,
+        entityCommuneNames,
         gazetteers.city.landmarkStopwords,
       )
     : [];
