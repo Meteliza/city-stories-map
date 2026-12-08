@@ -1,0 +1,150 @@
+import { cities, defaultCity } from "../src/shared/cities";
+import type { City } from "../src/shared/cities";
+import { rowsToFeatureCollection, type Binding, type WikidataRow } from "./features";
+import { placesQuery } from "./query";
+
+interface Env {
+  ASSETS: Fetcher;
+}
+
+interface WikidataResponse {
+  results?: {
+    bindings?: WikidataRow[];
+  };
+}
+
+interface WikipediaResponse {
+  title?: string;
+  extract?: string;
+  thumbnail?: { source?: string };
+  content_urls?: { desktop?: { page?: string } };
+}
+
+const CACHE_TTL = 86_400;
+const WIKIDATA_USER_AGENT =
+  "CityStoriesMap/0.1 (https://github.com/city-stories-map/city-stories-map; qmuooo@gmail.com)";
+
+function jsonResponse(data: unknown, status = 200, headers?: HeadersInit): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": `public, max-age=${CACHE_TTL}`,
+      ...headers,
+    },
+  });
+}
+
+function cacheKey(path: string, query: URLSearchParams): Request {
+  const key = new URL("https://city-stories-map-cache.invalid");
+  key.pathname = path;
+  key.search = query.toString();
+  return new Request(key.toString());
+}
+
+async function cached<T>(
+  request: Request,
+  query: URLSearchParams,
+  load: () => Promise<T>,
+): Promise<Response> {
+  const cache = caches.default;
+  const key = cacheKey(new URL(request.url).pathname, query);
+  const existing = await cache.match(key);
+  if (existing) return existing;
+
+  const response = jsonResponse(await load());
+  await cache.put(key, response.clone());
+  return response;
+}
+
+function cityFor(requestUrl: URL): City | undefined {
+  const cityId = requestUrl.searchParams.get("city") ?? defaultCity;
+  return cities[cityId];
+}
+
+async function places(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const city = cityFor(url);
+  if (!city) return jsonResponse({ error: "Unknown city" }, 404, { "Cache-Control": "no-store" });
+
+  const key = new URLSearchParams({ city: city.id });
+  try {
+    return await cached(request, key, async () => {
+      const query = placesQuery
+        .replaceAll("{{LON}}", String(city.center.lon))
+        .replaceAll("{{LAT}}", String(city.center.lat))
+        .replaceAll("{{RADIUS_KM}}", String(city.radiusKm));
+      const endpoint = new URL("https://query.wikidata.org/sparql");
+      endpoint.searchParams.set("query", query);
+      const upstream = await fetch(endpoint, {
+        headers: {
+          Accept: "application/sparql-results+json",
+          "User-Agent": WIKIDATA_USER_AGENT,
+        },
+      });
+      if (!upstream.ok) throw new Error(`Wikidata returned HTTP ${upstream.status}`);
+
+      const result = (await upstream.json()) as WikidataResponse;
+      const rows = (result.results?.bindings ?? []).map((binding) => binding as Record<string, Binding>);
+      return rowsToFeatureCollection(rows);
+    });
+  } catch (error) {
+    return jsonResponse(
+      { error: error instanceof Error ? error.message : "Unable to load places" },
+      502,
+      { "Cache-Control": "no-store" },
+    );
+  }
+}
+
+async function summary(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const city = cityFor(url);
+  if (!city) return jsonResponse({ error: "Unknown city" }, 404, { "Cache-Control": "no-store" });
+
+  const title = url.searchParams.get("title")?.trim();
+  if (!title || title.length > 300) {
+    return jsonResponse({ error: "A title of 1–300 characters is required" }, 400, {
+      "Cache-Control": "no-store",
+    });
+  }
+
+  const key = new URLSearchParams({ city: city.id, title });
+  try {
+    return await cached(request, key, async () => {
+      const endpoint = `https://${city.lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
+      const upstream = await fetch(endpoint, {
+        headers: { Accept: "application/json", "User-Agent": WIKIDATA_USER_AGENT },
+      });
+      if (!upstream.ok) throw new Error(`Wikipedia returned HTTP ${upstream.status}`);
+      const data = (await upstream.json()) as WikipediaResponse;
+      return {
+        title: data.title ?? title,
+        extract: data.extract ?? "",
+        ...(data.thumbnail?.source ? { thumbnail: data.thumbnail.source } : {}),
+        ...(data.content_urls?.desktop?.page ? { url: data.content_urls.desktop.page } : {}),
+      };
+    });
+  } catch (error) {
+    return jsonResponse(
+      { error: error instanceof Error ? error.message : "Unable to load Wikipedia summary" },
+      502,
+      { "Cache-Control": "no-store" },
+    );
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/")) {
+      if (request.method !== "GET") {
+        return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET" });
+      }
+      if (url.pathname === "/api/places") return places(request);
+      if (url.pathname === "/api/summary") return summary(request);
+      return jsonResponse({ error: "Not found" }, 404, { "Cache-Control": "no-store" });
+    }
+    return env.ASSETS.fetch(request);
+  },
+};

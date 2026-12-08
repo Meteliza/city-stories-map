@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Explore the places, heritage, and events that tell Orléans' story."
+    />
+    <meta name="theme-color" content="#f7f5f0" />
+    <title>Orléans — Stories Around You</title>
+  </head>
+  <body>
+    <main id="app">
+      <div id="map" aria-label="Interactive map of stories around Orléans"></div>
+      <section class="map-panel" aria-label="Map controls">
+        <p class="eyebrow">A city, told through its places</p>
+        <h1>Orléans <span>— stories around you</span></h1>
+        <p class="panel-intro">Explore the layers of history on every street.</p>
+        <p id="map-status" class="map-status" role="status">Finding stories…</p>
+        <fieldset class="category-filters">
+          <legend>Show stories</legend>
+          <label class="category-option">
+            <input type="checkbox" name="category" value="event" checked />
+            <span class="category-swatch event-swatch"></span>
+            <span>Events</span>
+            <span class="category-count" data-count="event">—</span>
+          </label>
+          <label class="category-option">
+            <input type="checkbox" name="category" value="heritage" checked />
+            <span class="category-swatch heritage-swatch"></span>
+            <span>Heritage</span>
+            <span class="category-count" data-count="heritage">—</span>
+          </label>
+          <label class="category-option">
+            <input type="checkbox" name="category" value="place" checked />
+            <span class="category-swatch place-swatch"></span>
+            <span>Places</span>
+            <span class="category-count" data-count="place">—</span>
+          </label>
+        </fieldset>
+      </section>
+      <aside id="story-panel" class="story-panel" aria-label="Story details" aria-hidden="true">
+        <button id="close-story" class="close-story" type="button" aria-label="Close story">×</button>
+        <img id="story-image" class="story-image" alt="" hidden />
+        <p id="story-category" class="story-category"></p>
+        <h2 id="story-title"></h2>
+        <p id="story-year" class="story-year"></p>
+        <p id="story-description" class="story-description"></p>
+        <p id="story-summary" class="story-summary"></p>
+        <nav class="story-links" aria-label="Story sources">
+          <a id="wikipedia-link" target="_blank" rel="noopener noreferrer" hidden>Wikipedia ↗</a>
+          <a id="wikidata-link" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>
+        </nav>
+      </aside>
+      <footer class="map-attribution">
+        Data © Wikidata (CC0) · Wikipedia (CC BY-SA)<br />
+        Map © OpenFreeMap / OpenStreetMap contributors (ODbL)
+      </footer>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
