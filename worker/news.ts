@@ -188,7 +188,7 @@ export function isAllowedFeedLink(link: string, allowedHosts: string[]): boolean
 }
 
 function foldAccents(value: string): string {
-  return value.normalize("NFD").replace(/\p{M}/gu, "");
+  return value.normalize("NFD").replace(/\p{M}/gu, "").replace(/[’‘ʼ]/gu, "'");
 }
 
 function normalizeInsensitive(value: string): string {

@@ -138,6 +138,22 @@ describe("news location extraction", () => {
     expect(result?.precision).toBe("street");
   });
 
+  it("matches straight-apostrophe BAN names against curly-apostrophe text", async () => {
+    const result = await extractLocation(
+      item("Accident rue d’Illiers à Orléans"),
+      gazetteers(),
+      async () => ({
+        lat: 47.9,
+        lon: 1.91,
+        score: 0.9,
+        postcode: "45000",
+        name: "Rue d'Illiers",
+      }),
+    );
+
+    expect(result?.precision).toBe("street");
+  });
+
   it("rejects a BAN result outside department 45 and falls through", async () => {
     const result = await extractLocation(
       item("La rue Édouard Vaillant à Tours"),
