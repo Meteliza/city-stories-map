@@ -39,10 +39,10 @@ function testCity(): City {
   };
 }
 
-function rss(title: string, published: string): string {
+function rss(title: string, published: string, link = storyUrl): string {
   return `<rss><channel><item>
     <title>${title}</title>
-    <link>${storyUrl}</link>
+    <link>${link}</link>
     <pubDate>${published}</pubDate>
     <description>Local news article</description>
   </item></channel></rss>`;
@@ -55,12 +55,24 @@ function requestUrl(input: RequestInfo | URL): URL {
 function stubFetch(
   title: string,
   published: string,
-  options: { articleRedirects?: Record<string, string>; nlpEntities?: string[] } = {},
+  options: {
+    articleRedirects?: Record<string, string>;
+    nlpEntities?: string[];
+    redirectedFeedUrl?: string;
+  } = {},
 ) {
   const fetchStub = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
     const url = requestUrl(input);
-    if (url.hostname === "feed.test") {
-      return new Response(rss(title, published), { status: 200 });
+    if (url.hostname === "feed.test" || url.hostname === "good-feed.test") {
+      const link = url.hostname === "good-feed.test" ? "https://example.test/story-2" : storyUrl;
+      const response = new Response(rss(title, published, link), { status: 200 });
+      if (url.hostname === "feed.test" && options.redirectedFeedUrl) {
+        Object.defineProperties(response, {
+          redirected: { value: true },
+          url: { value: options.redirectedFeedUrl },
+        });
+      }
+      return response;
     }
     if (url.hostname === "geo.api.gouv.fr") {
       return new Response(JSON.stringify(communes), { status: 200 });
@@ -138,6 +150,44 @@ function makeArchive() {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("refreshNews feed redirects", () => {
+  it("skips feeds redirected to another path without breaking other feeds", async () => {
+    const fetchStub = stubFetch("Actualités à Orléans", "Fri, 03 Jan 2025 12:00:00 GMT", {
+      redirectedFeedUrl: "https://feed.test/actu/rss",
+    });
+    const city = {
+      ...testCity(),
+      newsFeeds: [
+        ...testCity().newsFeeds,
+        {
+          id: "good",
+          name: "Healthy feed",
+          url: "https://good-feed.test/rss",
+          linkHosts: ["example.test"],
+        },
+      ],
+    };
+    const kv = makeKv();
+
+    const collection = await refreshNews(
+      city,
+      kv as unknown as KVNamespace,
+      async () => ({ type: "FeatureCollection", features: [] }),
+      {},
+      new Date("2025-01-03T12:00:00.000Z"),
+    );
+
+    expect(collection.features).toHaveLength(1);
+    expect(collection.features[0].properties).toMatchObject({
+      title: "Actualités à Orléans",
+      url: "https://example.test/story-2",
+      source: "Healthy feed",
+    });
+    expect(fetchStub.mock.calls.some(([input]) => requestUrl(input).hostname === "good-feed.test"))
+      .toBe(true);
+  });
 });
 
 describe("refreshNews archive synchronization", () => {

@@ -213,7 +213,7 @@ export const cities: Record<string, City> = {
       {
         id: "france3",
         name: "France 3 Centre-Val de Loire",
-        url: "https://france3-regions.franceinfo.fr/centre-val-de-loire/indre-et-loire/tours/rss",
+        url: "https://france3-regions.franceinfo.fr/centre-val-de-loire/indre-loire/tours/rss",
         linkHosts: ["franceinfo.fr"],
       },
       {
@@ -303,7 +303,7 @@ export const cities: Record<string, City> = {
       {
         id: "france3",
         name: "France 3 Centre-Val de Loire",
-        url: "https://france3-regions.franceinfo.fr/centre-val-de-loire/loir-et-cher/blois/rss",
+        url: "https://france3-regions.franceinfo.fr/centre-val-de-loire/loir-cher/blois/rss",
         linkHosts: ["franceinfo.fr"],
       },
       {

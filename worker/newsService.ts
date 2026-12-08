@@ -260,6 +260,9 @@ async function fetchFeed(url: string): Promise<string> {
   if (response.status === 403) {
     response = await fetch(url, { headers: { ...headers, "User-Agent": "Mozilla/5.0" } });
   }
+  if (response.redirected && new URL(response.url).pathname !== new URL(url).pathname) {
+    throw new Error("feed redirected to " + response.url);
+  }
   if (!response.ok) throw new Error(`RSS feed returned HTTP ${response.status}`);
   return response.text();
 }
