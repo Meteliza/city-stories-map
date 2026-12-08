@@ -48,7 +48,10 @@ const timelineEras = [...document.querySelectorAll<HTMLButtonElement>("[data-era
 
 let collection: PlacesCollection | undefined;
 let newsCollection: NewsCollection | undefined;
+let defaultNewsCollection: NewsCollection | undefined;
 let newsMapFeatures: NewsMapFeature[] = [];
+const archiveNewsCache = new Map<string, NewsCollection>();
+const archiveNewsRequests = new Map<string, Promise<NewsCollection>>();
 let activeStoryId: string | undefined;
 let listStories: MapProperties[] | undefined;
 let minimumYear = Math.floor(currentYear / 100) * 100;
@@ -66,6 +69,68 @@ function isNews(properties: MapProperties): properties is NewsMapProperties {
 function publishedWithinLastDay(published: string, now: number): boolean {
   const timestamp = Date.parse(published);
   return Number.isFinite(timestamp) && timestamp >= now - 86_400_000 && timestamp <= now;
+}
+
+function markNewsAsNew(features: NewsFeature[], now: number): NewsMapFeature[] {
+  return features.map((feature) => ({
+    ...feature,
+    properties: {
+      ...feature.properties,
+      isNew: publishedWithinLastDay(feature.properties.published, now),
+    },
+  }));
+}
+
+async function loadArchiveNews(period: "365" | "all"): Promise<NewsCollection> {
+  const cached = archiveNewsCache.get(period);
+  if (cached) return cached;
+  const pending = archiveNewsRequests.get(period);
+  if (pending) return pending;
+
+  const from =
+    period === "all"
+      ? "1970-01-01"
+      : new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10);
+  const params = new URLSearchParams({ city: city.id, from });
+  const request = fetch(`/api/news?${params}`)
+    .then(async (response) => {
+      if (!response.ok) throw new Error(`News request failed (${response.status})`);
+      return (await response.json()) as NewsCollection;
+    })
+    .then((result) => {
+      archiveNewsCache.set(period, result);
+      return result;
+    })
+    .finally(() => archiveNewsRequests.delete(period));
+  archiveNewsRequests.set(period, request);
+  return request;
+}
+
+async function updateNewsPeriod(): Promise<void> {
+  if (!defaultNewsCollection) return;
+  const period = newsPeriod.value;
+  let selectedCollection = defaultNewsCollection;
+  if (period === "365" || period === "all") {
+    try {
+      selectedCollection = await loadArchiveNews(period);
+    } catch {
+      if (newsPeriod.value === period) {
+        status.title = "News could not be loaded";
+        status.classList.add("is-error");
+      }
+      return;
+    }
+  }
+  if (newsPeriod.value !== period) return;
+
+  newsCollection = selectedCollection;
+  newsMapFeatures = markNewsAsNew(newsCollection.features, Date.now());
+  if (newsCollection.updatedAt) {
+    status.removeAttribute("title");
+    status.classList.remove("is-error");
+  }
+  updateCountsAndStatus();
+  updateVisibleStories();
 }
 
 function categoryName(category: StoryCategory): string {
@@ -380,7 +445,9 @@ for (const checkbox of checkboxes) {
   checkbox.addEventListener("change", updateVisibleStories);
 }
 
-newsPeriod.addEventListener("change", updateVisibleStories);
+newsPeriod.addEventListener("change", () => {
+  void updateNewsPeriod();
+});
 yearStartInput.addEventListener("input", () => updateRangeFromInputs(yearStartInput));
 yearEndInput.addEventListener("input", () => updateRangeFromInputs(yearEndInput));
 for (const button of timelineEras) {
@@ -567,19 +634,13 @@ map.on("load", async () => {
     updateCountsAndStatus();
     updateVisibleStories();
 
-    newsCollection = (await newsRequest) ?? {
+    defaultNewsCollection = (await newsRequest) ?? {
       type: "FeatureCollection",
       updatedAt: "",
       features: [],
     };
-    const newsLoadedAt = Date.now();
-    newsMapFeatures = newsCollection.features.map((feature) => ({
-      ...feature,
-      properties: {
-        ...feature.properties,
-        isNew: publishedWithinLastDay(feature.properties.published, newsLoadedAt),
-      },
-    }));
+    newsCollection = defaultNewsCollection;
+    newsMapFeatures = markNewsAsNew(newsCollection.features, Date.now());
     addClusteredSource(
       "news",
       "news-clusters",
@@ -592,6 +653,8 @@ map.on("load", async () => {
     if (!newsCollection.updatedAt) {
       status.title = "News could not be loaded";
       status.classList.add("is-error");
+    } else if (newsPeriod.value === "365" || newsPeriod.value === "all") {
+      void updateNewsPeriod();
     }
   } catch (error) {
     status.textContent =

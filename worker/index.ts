@@ -9,12 +9,19 @@ import {
 } from "./events";
 import { rowsToFeatureCollection, type PlacesCollection, type WikidataRow } from "./features";
 import { eventsQuery } from "./eventsQuery";
+import {
+  filterNewsFeatures,
+  hasArchiveFilter,
+  parseNewsQuery,
+  type NewsArchive,
+} from "./newsArchive";
 import { getNews, refreshNews, type RefreshNewsOptions } from "./newsService";
 import { placesQuery } from "./query";
 
 export interface Env {
   ASSETS: Fetcher;
   NEWS: KVNamespace;
+  NEWS_ARCHIVE?: NewsArchive;
   NLP_URL?: string;
   NOMINATIM_URL?: string;
   NOMINATIM_MIN_INTERVAL_MS?: string;
@@ -52,6 +59,7 @@ function newsRefreshOptions(env: Env): RefreshNewsOptions {
     nominatimMaxLookups: env.NOMINATIM_MAX_LOOKUPS,
     retentionDays: env.NEWS_RETENTION_DAYS,
     maxItems: env.NEWS_MAX_ITEMS,
+    archive: env.NEWS_ARCHIVE,
   };
 }
 
@@ -157,6 +165,10 @@ async function news(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const city = cityFor(url);
   if (!city) return jsonResponse({ error: "Unknown city" }, 404, { "Cache-Control": "no-store" });
+  const query = parseNewsQuery(url.searchParams);
+  if ("error" in query) {
+    return jsonResponse({ error: query.error }, 400, { "Cache-Control": "no-store" });
+  }
 
   try {
     const collection = await getNews(
@@ -165,7 +177,15 @@ async function news(request: Request, env: Env): Promise<Response> {
       () => getPlacesData(city),
       newsRefreshOptions(env),
     );
-    return jsonResponse(collection, 200, { "Cache-Control": "public, max-age=600" });
+    const features =
+      env.NEWS_ARCHIVE && hasArchiveFilter(query)
+        ? await env.NEWS_ARCHIVE.query(city.id, query)
+        : filterNewsFeatures(collection.features, query);
+    return jsonResponse(
+      { type: "FeatureCollection", updatedAt: collection.updatedAt, features },
+      200,
+      { "Cache-Control": "public, max-age=600" },
+    );
   } catch (error) {
     return jsonResponse(
       { error: error instanceof Error ? error.message : "Unable to load news" },

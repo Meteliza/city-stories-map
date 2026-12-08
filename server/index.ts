@@ -3,6 +3,7 @@ import postgres from "postgres";
 import { readFile, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import worker, { type Env } from "../worker/index";
+import { createNewsArchive } from "./newsArchive";
 
 const databaseUrl = process.env.DATABASE_URL;
 const sql = databaseUrl ? postgres(databaseUrl) : postgres();
@@ -13,6 +14,7 @@ await sql`
     expires_at timestamptz
   )
 `;
+const newsArchive = await createNewsArchive(sql);
 
 const kv = {
   async get<T>(key: string, _type?: "json"): Promise<T | null> {
@@ -144,6 +146,7 @@ async function fetchAssets(request: Request): Promise<Response> {
 const env: Env = {
   ASSETS: { fetch: fetchAssets } as unknown as Fetcher,
   NEWS: kv as unknown as KVNamespace,
+  NEWS_ARCHIVE: newsArchive,
   NLP_URL: process.env.NLP_URL,
   NOMINATIM_URL: process.env.NOMINATIM_URL,
   NOMINATIM_MIN_INTERVAL_MS: process.env.NOMINATIM_MIN_INTERVAL_MS,
