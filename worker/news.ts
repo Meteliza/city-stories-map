@@ -283,8 +283,11 @@ export async function extractLocation(
   if (street) {
     const communeHint = communeMatches[0]?.nom ?? gazetteers.city.name;
     const result = await geocode(street, communeHint);
+    const streetName = result?.name?.split(/[,;]|\s+\d{5}\b/u, 1)[0]?.trim();
     if (
       result &&
+      streetName &&
+      hasWholeWord(text, streetName, false) &&
       result.postcode.startsWith(gazetteers.city.departmentCode) &&
       result.score >= 0.5 &&
       distanceKm(gazetteers.city.center, { lat: result.lat, lon: result.lon }) <=

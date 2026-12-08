@@ -96,6 +96,27 @@ describe("news location extraction", () => {
     expect(result).toMatchObject({ name: "Quartier Saint-Marceau", precision: "street" });
   });
 
+  it("falls through to the Saint-Marceau alias when the BAN street name is absent", async () => {
+    const result = await extractLocation(
+      item("Travaux au quartier Saint-Marceau"),
+      gazetteers(),
+      async () => ({
+        lat: 47.89,
+        lon: 1.91,
+        score: 0.8,
+        postcode: "45100",
+        name: "Rue Saint-Marceau",
+      }),
+    );
+
+    expect(result).toMatchObject({
+      name: "Saint-Marceau",
+      lat: 47.892,
+      lon: 1.9048,
+      precision: "landmark",
+    });
+  });
+
   it("matches apostrophe street candidates such as rue d’Illiers", async () => {
     const candidates: string[] = [];
     const result = await extractLocation(
