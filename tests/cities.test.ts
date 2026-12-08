@@ -71,7 +71,7 @@ describe("configured cities", () => {
 });
 
 describe("city landmark matching", () => {
-  async function locate(cityId: "tours" | "blois", title: string) {
+  async function locate(cityId: "tours" | "blois", title: string, description = "") {
     const city = cities[cityId];
     const gazetteers: LocationGazetteers = {
       city,
@@ -88,7 +88,7 @@ describe("city landmark matching", () => {
       landmarks: [],
     };
     return extractLocation(
-      { title, link: "https://example.test/story", pubDate: "2025-01-01", description: "" },
+      { title, link: "https://example.test/story", pubDate: "2025-01-01", description },
       gazetteers,
     );
   }
@@ -111,6 +111,21 @@ describe("city landmark matching", () => {
       name: "Maison de la Magie",
       lat: 47.5864318,
       lon: 1.3331262,
+      precision: "landmark",
+    });
+  });
+
+  it("prefers the new theatre alias over Halle aux grains", async () => {
+    const result = await locate(
+      "blois",
+      "Nouveau théâtre de Blois : relance du vote…",
+      "Le projet évoqué à la Halle aux grains.",
+    );
+
+    expect(result).toMatchObject({
+      name: "nouveau théâtre de Blois",
+      lat: 47.591069,
+      lon: 1.335663,
       precision: "landmark",
     });
   });

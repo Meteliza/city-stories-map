@@ -267,6 +267,16 @@ export const cities: Record<string, City> = {
       { names: ["Maison de la Magie"], lat: 47.5864318, lon: 1.3331262 },
       { names: ["Halle aux grains"], lat: 47.590197, lon: 1.3356574 },
       {
+        names: [
+          "nouveau théâtre de Blois",
+          "nouveau théâtre",
+          "avenue du Maréchal-Maunoury",
+          "avenue Maunoury",
+        ],
+        lat: 47.591069,
+        lon: 1.335663,
+      },
+      {
         names: ["gare de Blois", "gare de Blois-Chambord"],
         lat: 47.5854565,
         lon: 1.3237739,
