@@ -124,7 +124,13 @@ describe("news location extraction", () => {
       gazetteers(),
       async (candidate) => {
         candidates.push(candidate);
-        return { lat: 47.9, lon: 1.91, score: 0.9, postcode: "45000" };
+        return {
+          lat: 47.9,
+          lon: 1.91,
+          score: 0.9,
+          postcode: "45000",
+          name: "Rue d’Illiers",
+        };
       },
     );
 
