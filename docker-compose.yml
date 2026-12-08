@@ -24,7 +24,7 @@ services:
       - "${PORT:-8080}:${PORT:-8080}"
 
   db:
-    image: postgis/postgis:16-3.5-alpine
+    image: ${POSTGIS_IMAGE:-postgis/postgis:16-3.5-alpine}
     restart: unless-stopped
     environment:
       POSTGRES_DB: city_stories

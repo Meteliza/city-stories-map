@@ -448,9 +448,10 @@ export async function refreshNews(
     ),
   );
 
+  const droppedIds = [...outOfAreaDropped].filter((id) => !items.has(id));
   if (options.nlpUrl) {
     console.info(
-      `News refresh ${city.id}: dropped ${outOfAreaDropped.size} items with only out-of-radius communes`,
+      `News refresh ${city.id}: dropped ${droppedIds.length} items with only out-of-radius communes`,
     );
   }
 
@@ -470,12 +471,15 @@ export async function refreshNews(
   const collection = asCollection(stored);
   if (options.archive) {
     try {
-      await options.archive.upsert(city.id, collection.features);
+      await options.archive.upsert(
+        city.id,
+        [...items.values()].map(featureFromStored),
+      );
     } catch (error) {
       console.error(`News archive upsert failed for ${city.id}`, error);
     }
     try {
-      await options.archive.remove(city.id, [...outOfAreaDropped]);
+      await options.archive.remove(city.id, droppedIds);
     } catch (error) {
       console.error(`News archive removal failed for ${city.id}`, error);
     }
