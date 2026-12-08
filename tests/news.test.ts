@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { cities } from "../src/shared/cities";
 import {
+  articleExcerpt,
   extractLocation,
   isAllowedFeedLink,
   parseRss,
+  placeEntityCandidates,
   truncateSummary,
   type CommuneGazetteerEntry,
   type LocationGazetteers,
@@ -71,6 +73,41 @@ describe("RSS parsing", () => {
     expect(
       isAllowedFeedLink("https://franceinfo.fr.attacker.test/article", ["franceinfo.fr"]),
     ).toBe(false);
+  });
+});
+
+describe("article place extraction helpers", () => {
+  it("extracts long paragraphs from the first article and excludes navigation text", () => {
+    const navigation = "Bouteilles in the site navigation should never be selected. ".repeat(3);
+    const paragraph =
+      "Le Stade de La Source accueille les visiteurs &amp; propose des activités culturelles et sportives chaque semaine. ".repeat(
+        2,
+      );
+    const excerpt = articleExcerpt(
+      `<nav><p>${navigation}</p></nav><article><p><strong>${paragraph}</strong></p><p>Too short.</p></article>`,
+    );
+
+    expect(excerpt).toBe(paragraph.replaceAll("&amp;", "&").trim());
+    expect(articleExcerpt(`<p>${paragraph}</p>`)).toBe(paragraph.replaceAll("&amp;", "&").trim());
+  });
+
+  it("keeps only typed places and non-main-city communes from NLP entities", () => {
+    expect(
+      placeEntityCandidates(
+        [
+          "Bouteilles",
+          "Canon",
+          "Sciences\n\t\tSanté",
+          "Stade de La Source",
+          "stade de la source",
+          "Saint-Jean-de-Braye",
+        ],
+        ["Saint-Jean-de-Braye"],
+      ),
+    ).toEqual([
+      { kind: "place", name: "Stade de La Source" },
+      { kind: "commune", name: "Saint-Jean-de-Braye" },
+    ]);
   });
 });
 
@@ -152,6 +189,44 @@ describe("news location extraction", () => {
     );
 
     expect(result?.precision).toBe("street");
+  });
+
+  it("uses a geocoded NLP place entity when it falls within the news radius", async () => {
+    const geocodedNames: string[] = [];
+    const result = await extractLocation(
+      item("Informations locales"),
+      gazetteers(),
+      undefined,
+      {
+        entities: ["Stade de La Source"],
+        geocodePlace: async (name) => {
+          geocodedNames.push(name);
+          return { lat: 47.85, lon: 1.91, category: "leisure" };
+        },
+      },
+    );
+
+    expect(geocodedNames).toEqual(["Stade de La Source"]);
+    expect(result).toMatchObject({
+      name: "Stade de La Source",
+      lat: 47.85,
+      lon: 1.91,
+      precision: "landmark",
+    });
+  });
+
+  it("rejects an out-of-radius NLP place and falls back to a mentioned commune", async () => {
+    const result = await extractLocation(
+      item("Une annonce locale à Olivet"),
+      gazetteers(),
+      undefined,
+      {
+        entities: ["Stade de La Source"],
+        geocodePlace: async () => ({ lat: 48.8566, lon: 2.3522, category: "leisure" }),
+      },
+    );
+
+    expect(result).toMatchObject({ name: "Olivet", precision: "commune" });
   });
 
   it("rejects a BAN result outside department 45 and falls through", async () => {

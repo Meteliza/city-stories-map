@@ -143,6 +143,17 @@ function plainText(value: string): string {
     .trim();
 }
 
+export function articleExcerpt(html: string): string {
+  const article = html.match(/<article\b[^>]*>([\s\S]*?)<\/article\s*>/i);
+  const content = article?.[1] ?? html;
+  const paragraphs = [...content.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p\s*>/gi)]
+    .map((match) => plainText(match[1] ?? ""))
+    .filter((paragraph) => Array.from(paragraph).length >= 80)
+    .slice(0, 6)
+    .join(" ");
+  return truncateSummary(paragraphs, 3000);
+}
+
 function readElement(xml: string, name: string): string {
   const match = xml.match(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)<\\/${name}\\s*>`, "i"));
   return match?.[1] ?? "";
@@ -203,6 +214,80 @@ function hasWholeWord(text: string, word: string, caseSensitive: boolean): boole
   return expression.test(source);
 }
 
+const PLACE_TYPE_WORDS = [
+  "rue",
+  "avenue",
+  "boulevard",
+  "bd",
+  "place",
+  "quai",
+  "allee",
+  "chemin",
+  "route",
+  "impasse",
+  "pont",
+  "stade",
+  "theatre",
+  "salle",
+  "parc",
+  "jardin",
+  "gare",
+  "lycee",
+  "college",
+  "ecole",
+  "universite",
+  "eglise",
+  "cathedrale",
+  "basilique",
+  "musee",
+  "hopital",
+  "clinique",
+  "quartier",
+  "faubourg",
+  "complexe",
+  "gymnase",
+  "piscine",
+  "mediatheque",
+  "chateau",
+  "abbaye",
+  "halle",
+  "marche",
+  "zenith",
+  "campus",
+  "zac",
+  "etang",
+  "ile",
+  "foret",
+];
+const PLACE_TYPE_PATTERN = new RegExp(
+  `(^|[^\\p{L}\\p{N}])(?:${PLACE_TYPE_WORDS.join("|")})(?=$|[^\\p{L}\\p{N}])`,
+  "u",
+);
+
+export function placeEntityCandidates(
+  entities: string[],
+  communes: string[],
+): { kind: "place" | "commune"; name: string }[] {
+  const seen = new Set<string>();
+  const candidates: { kind: "place" | "commune"; name: string }[] = [];
+  const communeNames = new Set(communes.map(normalizeInsensitive));
+
+  for (const entity of entities) {
+    if (/[\t\r\n]/u.test(entity)) continue;
+    const name = entity.replace(/\s+/gu, " ").trim();
+    if (!name || Array.from(name).length > 80) continue;
+    const normalized = normalizeInsensitive(name);
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    if (PLACE_TYPE_PATTERN.test(normalized)) {
+      candidates.push({ kind: "place", name });
+    } else if (communeNames.has(normalized)) {
+      candidates.push({ kind: "commune", name });
+    }
+  }
+  return candidates;
+}
+
 function slugify(value: string): string {
   return normalizeInsensitive(value)
     .replace(/[^a-z0-9]+/g, "-")
@@ -255,6 +340,27 @@ function matchingCommunes(
   });
 }
 
+function matchingMentionedCommunes(
+  item: RssItem,
+  gazetteers: LocationGazetteers,
+): CommuneGazetteerEntry[] {
+  const text = `${item.title} ${item.description}`;
+  return gazetteers.communes
+    .filter((commune) => {
+      const [lon, lat] = commune.centre.coordinates;
+      return (
+        distanceKm(gazetteers.city.center, { lat, lon }) <= gazetteers.city.newsRadiusKm &&
+        hasWholeWord(text, commune.nom, true)
+      );
+    })
+    .sort((first, second) => {
+      const firstIsCity = normalizeInsensitive(first.nom) === normalizeInsensitive(gazetteers.city.name);
+      const secondIsCity = normalizeInsensitive(second.nom) === normalizeInsensitive(gazetteers.city.name);
+      if (firstIsCity !== secondIsCity) return firstIsCity ? 1 : -1;
+      return second.nom.length - first.nom.length;
+    });
+}
+
 function streetCandidate(text: string): string | undefined {
   const keywords =
     /(^|[^\p{L}\p{N}])(rue|place|quai|avenue|boulevard|faubourg|allée|pont|parc|square|quartier|mail)(?=$|[^\p{L}\p{N}])/giu;
@@ -276,6 +382,12 @@ export async function extractLocation(
   item: RssItem,
   gazetteers: LocationGazetteers,
   geocode: Geocode = async () => undefined,
+  extra?: {
+    entities?: string[];
+    geocodePlace?: (
+      name: string,
+    ) => Promise<{ lat: number; lon: number; category: string } | undefined>;
+  },
 ): Promise<{ name: string; lat: number; lon: number; precision: LocationPrecision } | undefined> {
   const text = `${item.title} ${item.description}`;
   const communeMatches = matchingCommunes(item, gazetteers);
@@ -318,6 +430,54 @@ export async function extractLocation(
     };
   }
 
+  if (extra) {
+    const communeNames = gazetteers.communes
+      .filter(
+        (commune) =>
+          normalizeInsensitive(commune.nom) !== normalizeInsensitive(gazetteers.city.name),
+      )
+      .map((commune) => commune.nom);
+    const candidates = placeEntityCandidates(extra.entities ?? [], communeNames);
+    for (const candidate of candidates.filter(({ kind }) => kind === "place")) {
+      const normalizedName = normalizeInsensitive(candidate.name);
+      const alias = gazetteers.city.newsLandmarks.find((landmark) =>
+        landmark.names.some((name) => normalizeInsensitive(name) === normalizedName),
+      );
+      if (alias) {
+        return {
+          name: candidate.name,
+          lat: alias.lat,
+          lon: alias.lon,
+          precision: "landmark",
+        };
+      }
+      const landmark = gazetteers.landmarks.find(
+        (place) => normalizeInsensitive(place.title) === normalizedName,
+      );
+      if (landmark) {
+        return {
+          name: candidate.name,
+          lat: landmark.lat,
+          lon: landmark.lon,
+          precision: "landmark",
+        };
+      }
+      const result = await extra.geocodePlace?.(candidate.name);
+      if (
+        result &&
+        distanceKm(gazetteers.city.center, { lat: result.lat, lon: result.lon }) <=
+          gazetteers.city.newsRadiusKm
+      ) {
+        return {
+          name: candidate.name,
+          lat: result.lat,
+          lon: result.lon,
+          precision: result.category === "highway" ? "street" : "landmark",
+        };
+      }
+    }
+  }
+
   const stopwords = new Set(gazetteers.city.landmarkStopwords.map(normalizeInsensitive));
   const communeNames = new Set(gazetteers.communes.map((commune) => normalizeInsensitive(commune.nom)));
   const landmarks = gazetteers.landmarks
@@ -338,8 +498,46 @@ export async function extractLocation(
     };
   }
 
-  const commune = communeMatches[0];
-  if (!commune) return undefined;
+  const commune =
+    extra === undefined ? communeMatches[0] : matchingMentionedCommunes(item, gazetteers)[0];
+  if (commune) return locationFromCommune(commune, gazetteers);
+
+  if (extra) {
+    const communeNames = gazetteers.communes
+      .filter(
+        (candidate) =>
+          normalizeInsensitive(candidate.nom) !== normalizeInsensitive(gazetteers.city.name),
+      )
+      .map((candidate) => candidate.nom);
+    const entityCommune = placeEntityCandidates(extra.entities ?? [], communeNames)
+      .filter((candidate) => candidate.kind === "commune")
+      .map((candidate) =>
+        gazetteers.communes.find(
+          (candidateCommune) =>
+            normalizeInsensitive(candidateCommune.nom) === normalizeInsensitive(candidate.name),
+        ),
+      )
+      .find((candidate) => {
+        if (!candidate) return false;
+        const [lon, lat] = candidate.centre.coordinates;
+        return distanceKm(gazetteers.city.center, { lat, lon }) <= gazetteers.city.newsRadiusKm;
+      });
+    if (entityCommune) return locationFromCommune(entityCommune, gazetteers);
+    const withinRadius = gazetteers.communes.filter((candidate) => {
+      const [lon, lat] = candidate.centre.coordinates;
+      return distanceKm(gazetteers.city.center, { lat, lon }) <= gazetteers.city.newsRadiusKm;
+    });
+    const urlCommune = communeFromUrl(item.link, withinRadius);
+    if (urlCommune) return locationFromCommune(urlCommune, gazetteers);
+    return undefined;
+  }
+  return undefined;
+}
+
+function locationFromCommune(
+  commune: CommuneGazetteerEntry,
+  gazetteers: LocationGazetteers,
+): { name: string; lat: number; lon: number; precision: LocationPrecision } {
   if (normalizeInsensitive(commune.nom) === normalizeInsensitive(gazetteers.city.name)) {
     return {
       name: commune.nom,

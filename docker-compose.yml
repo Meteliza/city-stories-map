@@ -1,0 +1,52 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      nlp:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://city_stories:${POSTGRES_PASSWORD:-local-dev-only}@db:5432/city_stories
+      PORT: ${PORT:-8080}
+      NLP_URL: ${NLP_URL:-http://nlp:8000}
+      NOMINATIM_URL: ${NOMINATIM_URL:-https://nominatim.openstreetmap.org}
+      NEWS_RETENTION_DAYS: ${NEWS_RETENTION_DAYS:-60}
+      NEWS_MAX_ITEMS: ${NEWS_MAX_ITEMS:-500}
+    ports:
+      - "${PORT:-8080}:${PORT:-8080}"
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: city_stories
+      POSTGRES_USER: city_stories
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U city_stories -d city_stories"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  nlp:
+    build: ./nlp
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 90s
+
+volumes:
+  postgres_data:

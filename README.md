@@ -29,6 +29,30 @@ npx wrangler dev --test-scheduled --port 8787
 curl "http://localhost:8787/__scheduled?cron=*/30+*+*+*+*"
 ```
 
+## Self-hosting
+
+Docker Compose runs the app, PostgreSQL-backed KV storage, and a French spaCy location-extraction service:
+
+```sh
+cp .env.example .env
+docker compose up -d --build
+```
+
+The app is available at <http://localhost:8080>. PostgreSQL data persists in the `postgres_data` named volume. The example password is for local development only; change it before exposing the database outside the Compose network.
+
+Compose sets `NLP_URL=http://nlp:8000` to enable article-derived place extraction. The app fetches article HTML only for new RSS items, temporarily extracts paragraphs for NLP, and stores only the returned location entity strings—not article text. With `NLP_URL` unset, the Cloudflare Worker retains its existing RSS-only behavior.
+
+Available environment variables:
+
+- `DATABASE_URL`: PostgreSQL connection string (set by Compose from `POSTGRES_PASSWORD`).
+- `PORT`: app port, default `8080`.
+- `NLP_URL`: NLP service base URL; unset disables article fetching and entity extraction.
+- `NOMINATIM_URL`: geocoder base URL, default `https://nominatim.openstreetmap.org`; only used when `NLP_URL` is set.
+- `NEWS_RETENTION_DAYS`: stored-news retention, default `60`.
+- `NEWS_MAX_ITEMS`: maximum stored items, default `500`.
+
+The public Nominatim service has a strict usage policy. Requests are serialized with at least 1.1 seconds between uncached lookups and capped at 40 per refresh; use your own Nominatim instance and set `NOMINATIM_URL` for higher-volume or production deployments.
+
 ## Deploy
 
 The project targets Cloudflare Workers, with static assets and the API served by the same Worker.
@@ -46,7 +70,7 @@ The `NEWS` KV namespace stores refreshed RSS excerpts, commune gazetteers, and c
 - **Wikidata**: place metadata, coordinates, and historical-event records, available under [CC0](https://www.wikidata.org/wiki/Wikidata:Copyright).
 - **Curated Orléans history**: a set of dated local events maintained in `worker/data/orleans-history.json`.
 - **Wikipedia**: article summaries and descriptions, licensed under [CC BY-SA](https://en.wikipedia.org/wiki/Wikipedia:Copyrights).
-- **Local news**: headlines and short excerpts from France 3 Centre-Val de Loire, ici Orléans, and Magcentre, linked to each publisher's article. Only RSS titles, excerpts of up to 280 characters, publication dates, locations, and links are stored; full article text is never fetched or stored.
+- **Local news**: headlines and short excerpts from France 3 Centre-Val de Loire, ici Orléans, and Magcentre, linked to each publisher's article. RSS titles, excerpts of up to 280 characters, publication dates, locations, and links are stored. When optional NLP enrichment is enabled, article HTML is used transiently for place extraction; only the resulting entity strings are stored, never the article text.
 - **Geocoding**: street lookup uses the Base Adresse Nationale (BAN); commune data comes from [geo.api.gouv.fr](https://geo.api.gouv.fr/), both under Etalab's open-data terms.
 - **OpenFreeMap / OpenStreetMap**: basemap tiles and geographic data, under the [ODbL](https://www.openstreetmap.org/copyright). Attribution is displayed on the map.
 - **City Stories Map**: MIT License; see [`LICENSE`](./LICENSE).
@@ -61,6 +85,6 @@ Add a city entry in `src/shared/cities.ts` with its Wikidata ID, center, zoom, s
 
 City Stories Map 是一款探索城市历史、文化遗产、地点与本地新闻的互动地图，首个城市为法国奥尔良。地图和 API 由同一个 Cloudflare Worker 提供。
 
-本地运行需要 Node.js 22：执行 `npm ci`、`npm run build`，然后运行 `npm run dev`。新闻通过 RSS 标题和短摘录展示，并链接到原文；不会抓取或保存完整文章。部署前请先登录 Cloudflare，再运行 `npm run deploy`。
+本地运行需要 Node.js 22：执行 `npm ci`、`npm run build`，然后运行 `npm run dev`。新闻通过 RSS 标题和短摘录展示，并链接到原文；启用可选 NLP 时，文章文本仅临时用于地点抽取，不会保存。部署前请先登录 Cloudflare，再运行 `npm run deploy`。
 
 数据来源：Wikidata（CC0）、Wikipedia（CC BY-SA）、France 3 Centre-Val de Loire、ici Orléans、Magcentre，以及 BAN / geo.api.gouv.fr（Etalab）；底图来自 OpenFreeMap / OpenStreetMap（ODbL）。

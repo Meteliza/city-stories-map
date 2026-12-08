@@ -1,9 +1,11 @@
 import type { City } from "../src/shared/cities";
 import type { PlacesCollection } from "./features";
 import {
+  articleExcerpt,
   extractLocation,
   isAllowedFeedLink,
   parseRss,
+  placeEntityCandidates,
   stableNewsId,
   truncateSummary,
   type CommuneGazetteerEntry,
@@ -20,6 +22,7 @@ import {
 interface StoredNewsItem extends NewsProperties {
   lat: number;
   lon: number;
+  entities?: string[];
 }
 
 interface StoredNews {
@@ -47,8 +50,24 @@ interface BanFeature {
   };
 }
 
+export interface RefreshNewsOptions {
+  nlpUrl?: string;
+  nominatimUrl?: string;
+  retentionDays?: string;
+  maxItems?: string;
+}
+
+interface PlaceGeocodeResult {
+  lat: number;
+  lon: number;
+  category: string;
+}
+
+interface CachedPlaceGeocode {
+  result: PlaceGeocodeResult | null;
+}
+
 const DAY_SECONDS = 24 * 60 * 60;
-const NEWS_RETENTION_MS = 60 * DAY_SECONDS * 1000;
 const NEWS_DATA_VERSION = 2;
 const NEWS_USER_AGENT =
   "Mozilla/5.0 (compatible; CityStoriesMap/0.1; +https://github.com/Meteliza/city-stories-map)";
@@ -143,6 +162,92 @@ function makeGeocoder(city: City, kv: KVNamespace): Geocode {
   };
 }
 
+function makeNominatimGeocoder(
+  city: City,
+  kv: KVNamespace,
+  baseUrl: string,
+): (name: string) => Promise<PlaceGeocodeResult | undefined> {
+  const requests = new Map<string, Promise<PlaceGeocodeResult | undefined>>();
+  let callCount = 0;
+  let lastRequestAt = 0;
+  let requestQueue = Promise.resolve();
+
+  return (name) => {
+    const normalizedName = name
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .replace(/[’‘ʼ]/gu, "'")
+      .toLocaleLowerCase("fr")
+      .replace(/\s+/gu, " ")
+      .trim();
+    const key = `nominatim:${normalizedName}`;
+    const pending = requests.get(key);
+    if (pending) return pending;
+
+    const operation = (async () => {
+      const cached = await kv.get<CachedPlaceGeocode>(key, "json");
+      if (cached) return cached.result ?? undefined;
+      if (callCount >= 40) return undefined;
+      callCount += 1;
+
+      const scheduledRequest = requestQueue.then(async () => {
+        const delay = lastRequestAt + 1100 - Date.now();
+        if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+        lastRequestAt = Date.now();
+      });
+      requestQueue = scheduledRequest.then(
+        () => undefined,
+        () => undefined,
+      );
+      await scheduledRequest;
+
+      const centerLatitude = (city.center.lat * Math.PI) / 180;
+      const latDelta = city.newsRadiusKm / 111;
+      const lonDelta = city.newsRadiusKm / (111 * Math.cos(centerLatitude));
+      const viewbox = [
+        city.center.lon - lonDelta,
+        city.center.lat + latDelta,
+        city.center.lon + lonDelta,
+        city.center.lat - latDelta,
+      ].join(",");
+      const endpoint = new URL(`${baseUrl.replace(/\/+$/u, "")}/search`);
+      endpoint.searchParams.set("q", name);
+      endpoint.searchParams.set("format", "jsonv2");
+      endpoint.searchParams.set("limit", "1");
+      endpoint.searchParams.set("viewbox", viewbox);
+      endpoint.searchParams.set("bounded", "1");
+      endpoint.searchParams.set("countrycodes", "fr");
+
+      try {
+        const response = await fetch(endpoint, {
+          headers: { "User-Agent": NEWS_USER_AGENT },
+        });
+        if (!response.ok) return undefined;
+        const results = (await response.json()) as Array<{
+          lat?: string;
+          lon?: string;
+          category?: string;
+        }>;
+        const candidate = results[0];
+        const lat = Number(candidate?.lat);
+        const lon = Number(candidate?.lon);
+        const result =
+          Number.isFinite(lat) && Number.isFinite(lon) && candidate?.category
+            ? { lat, lon, category: candidate.category }
+            : null;
+        await kv.put(key, JSON.stringify({ result }), {
+          expirationTtl: 30 * DAY_SECONDS,
+        });
+        return result ?? undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+    requests.set(key, operation);
+    return operation;
+  };
+}
+
 async function fetchFeed(url: string): Promise<string> {
   const headers = {
     Accept: "application/rss+xml, application/xml, text/xml",
@@ -154,6 +259,37 @@ async function fetchFeed(url: string): Promise<string> {
   }
   if (!response.ok) throw new Error(`RSS feed returned HTTP ${response.status}`);
   return response.text();
+}
+
+async function fetchArticleEntities(
+  item: RssItem,
+  nlpUrl: string,
+): Promise<string[]> {
+  try {
+    const article = await fetch(item.link, {
+      headers: {
+        Accept: "text/html,application/xhtml+xml",
+        "User-Agent": NEWS_USER_AGENT,
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!article.ok) return [];
+    const excerpt = articleExcerpt(await article.text());
+    const endpoint = new URL(`${nlpUrl.replace(/\/+$/u, "")}/entities`);
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: `${item.title}. ${excerpt}` }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return [];
+    const body = (await response.json()) as { entities?: unknown };
+    return Array.isArray(body.entities)
+      ? body.entities.filter((entity): entity is string => typeof entity === "string")
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 function featureFromStored(item: StoredNewsItem): NewsFeature {
@@ -195,6 +331,7 @@ export async function refreshNews(
   city: City,
   kv: KVNamespace,
   loadPlaces: PlacesLoader,
+  options: RefreshNewsOptions = {},
   now = new Date(),
 ): Promise<NewsCollection> {
   const [storedValue, communeResults, places] = await Promise.all([
@@ -212,6 +349,13 @@ export async function refreshNews(
     })),
   };
   const geocode = makeGeocoder(city, kv);
+  const geocodePlace = options.nlpUrl
+    ? makeNominatimGeocoder(
+        city,
+        kv,
+        options.nominatimUrl ?? "https://nominatim.openstreetmap.org",
+      )
+    : undefined;
   const items = new Map<string, StoredNewsItem>(
     (storedValue?.items ?? []).map((item) => [item.id, item]),
   );
@@ -226,6 +370,9 @@ export async function refreshNews(
         },
         gazetteers,
         geocode,
+        options.nlpUrl
+          ? { entities: item.entities, geocodePlace }
+          : undefined,
       );
       if (!location) return;
       items.set(item.id, { ...item, ...location });
@@ -250,9 +397,19 @@ export async function refreshNews(
   await Promise.all(
     feeds.flatMap(({ feed, items: feedItems }) =>
       feedItems.map(async (item) => {
-        const location = await extractLocation(item, gazetteers, geocode);
-        if (!location) return;
         const id = stableNewsId(item.link);
+        const existing = items.get(id);
+        const entities =
+          options.nlpUrl && !existing
+            ? await fetchArticleEntities(item, options.nlpUrl)
+            : existing?.entities;
+        const location = await extractLocation(
+          item,
+          gazetteers,
+          geocode,
+          options.nlpUrl ? { entities, geocodePlace } : undefined,
+        );
+        if (!location) return;
         const properties: StoredNewsItem = {
           id,
           category: "news",
@@ -265,17 +422,20 @@ export async function refreshNews(
           precision: location.precision,
           lat: location.lat,
           lon: location.lon,
+          ...(entities ? { entities } : {}),
         };
         items.set(id, properties);
       }),
     ),
   );
 
-  const cutoff = now.getTime() - NEWS_RETENTION_MS;
+  const retentionDays = positiveInteger(options.retentionDays, 60);
+  const maxItems = positiveInteger(options.maxItems, 500);
+  const cutoff = now.getTime() - retentionDays * DAY_SECONDS * 1000;
   const keptItems = [...items.values()]
     .filter((item) => Date.parse(item.published) >= cutoff)
     .sort((first, second) => Date.parse(second.published) - Date.parse(first.published))
-    .slice(0, 500);
+    .slice(0, maxItems);
   const stored: StoredNews = {
     version: NEWS_DATA_VERSION,
     updatedAt: now.toISOString(),
@@ -289,10 +449,16 @@ export async function getNews(
   city: City,
   kv: KVNamespace,
   loadPlaces: PlacesLoader,
+  options: RefreshNewsOptions = {},
 ): Promise<NewsCollection> {
   const stored = await kv.get<StoredNews>(newsKey(city), "json");
   if (!stored || stored.version !== NEWS_DATA_VERSION) {
-    return refreshNews(city, kv, loadPlaces);
+    return refreshNews(city, kv, loadPlaces, options);
   }
   return asCollection(stored);
+}
+
+function positiveInteger(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
