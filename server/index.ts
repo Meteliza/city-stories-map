@@ -60,6 +60,11 @@ const memoryCache = {
     return entry.response.clone();
   },
   async put(request: Request | string | URL, response: Response): Promise<void> {
+    const now = Date.now();
+    for (const [key, entry] of cacheEntries) {
+      if (entry.expiresAt <= now) cacheEntries.delete(key);
+    }
+
     const key = cacheKey(request);
     const directives = response.headers.get("Cache-Control") ?? "";
     const maxAge = directives.match(/(?:^|,)\s*max-age=(\d+)/iu)?.[1];
@@ -68,9 +73,13 @@ const memoryCache = {
       cacheEntries.delete(key);
       return;
     }
+    if (!cacheEntries.has(key) && cacheEntries.size >= 500) {
+      const oldestKey = cacheEntries.keys().next().value;
+      if (oldestKey !== undefined) cacheEntries.delete(oldestKey);
+    }
     cacheEntries.set(key, {
       response: response.clone(),
-      expiresAt: Date.now() + seconds * 1000,
+      expiresAt: now + seconds * 1000,
     });
   },
   async delete(request: Request | string | URL): Promise<boolean> {
