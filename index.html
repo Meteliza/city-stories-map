@@ -44,6 +44,7 @@
             <span>News</span>
             <span class="category-count" data-count="news">—</span>
           </label>
+          <p class="news-new-hint">Orange ring = last 24 h</p>
         </fieldset>
         <label class="news-period-label" for="news-period">News period</label>
         <select id="news-period" class="news-period">
@@ -61,7 +62,10 @@
         </section>
         <section id="story-detail" class="story-detail">
           <img id="story-image" class="story-image" alt="" hidden />
-          <p id="story-category" class="story-category"></p>
+          <div class="story-tags">
+            <p id="story-category" class="story-category"></p>
+            <span id="story-new-badge" class="story-new-badge" hidden>New</span>
+          </div>
           <h2 id="story-title"></h2>
           <p id="story-year" class="story-year"></p>
           <p id="story-location" class="story-location" hidden></p>

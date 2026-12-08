@@ -4,7 +4,7 @@ import type { FeatureCollection, Point } from "geojson";
 import { cities, defaultCity } from "./shared/cities";
 import { capitalizeFirstCharacter } from "./shared/text";
 import type { PlacesCollection, PlaceProperties, StoryCategory } from "../worker/features";
-import type { NewsCollection, NewsProperties } from "../worker/news";
+import type { NewsCollection, NewsFeature, NewsProperties } from "../worker/news";
 import "./style.css";
 
 const city = cities[defaultCity];
@@ -27,6 +27,7 @@ const storyListItems = document.querySelector<HTMLDivElement>("#story-list-items
 const storyDetail = document.querySelector<HTMLElement>("#story-detail")!;
 const titleElement = document.querySelector<HTMLHeadingElement>("#story-title")!;
 const categoryElement = document.querySelector<HTMLParagraphElement>("#story-category")!;
+const newBadgeElement = document.querySelector<HTMLSpanElement>("#story-new-badge")!;
 const yearElement = document.querySelector<HTMLParagraphElement>("#story-year")!;
 const locationElement = document.querySelector<HTMLParagraphElement>("#story-location")!;
 const descriptionElement = document.querySelector<HTMLParagraphElement>("#story-description")!;
@@ -47,16 +48,24 @@ const timelineEras = [...document.querySelectorAll<HTMLButtonElement>("[data-era
 
 let collection: PlacesCollection | undefined;
 let newsCollection: NewsCollection | undefined;
+let newsMapFeatures: NewsMapFeature[] = [];
 let activeStoryId: string | undefined;
 let listStories: MapProperties[] | undefined;
 let minimumYear = Math.floor(currentYear / 100) * 100;
 let selectedStartYear = minimumYear;
 let selectedEndYear = currentYear;
 
-type MapProperties = PlaceProperties | NewsProperties;
+type NewsMapProperties = NewsProperties & { isNew: boolean };
+type NewsMapFeature = Omit<NewsFeature, "properties"> & { properties: NewsMapProperties };
+type MapProperties = PlaceProperties | NewsMapProperties;
 
-function isNews(properties: MapProperties): properties is NewsProperties {
+function isNews(properties: MapProperties): properties is NewsMapProperties {
   return properties.category === "news";
+}
+
+function publishedWithinLastDay(published: string, now: number): boolean {
+  const timestamp = Date.parse(published);
+  return Number.isFinite(timestamp) && timestamp >= now - 86_400_000 && timestamp <= now;
 }
 
 function categoryName(category: StoryCategory): string {
@@ -115,7 +124,7 @@ function updateVisibleStories(): void {
   const cutoff =
     periodDays === "all" ? Number.NEGATIVE_INFINITY : Date.now() - Number(periodDays) * 86_400_000;
   const newsFeatures =
-    newsCollection?.features.filter(
+    newsMapFeatures.filter(
       (feature) =>
         enabled.has("news") && (periodDays === "all" || Date.parse(feature.properties.published) >= cutoff),
     ) ?? [];
@@ -235,6 +244,7 @@ function showStory(properties: MapProperties, fromList = false): void {
   titleElement.textContent = capitalizeFirstCharacter(properties.title);
   categoryElement.textContent = news ? `News · ${properties.source}` : categoryName(properties.category);
   categoryElement.dataset.category = properties.category;
+  newBadgeElement.hidden = !(news && properties.isNew);
   if (news) {
     yearElement.textContent = formatNewsDate(properties.published);
     yearElement.hidden = !yearElement.textContent;
@@ -384,13 +394,48 @@ function addClusteredSource(
   pointLayerId: string,
   data: FeatureCollection,
 ): void {
+  const clusterProperties =
+    sourceId === "news"
+      ? {
+          newCount: ["+", ["case", ["get", "isNew"], 1, 0]],
+        }
+      : undefined;
   map.addSource(sourceId, {
     type: "geojson",
     data,
     cluster: true,
     clusterRadius: 40,
     clusterMaxZoom,
+    ...(clusterProperties ? { clusterProperties } : {}),
   });
+  if (sourceId === "news") {
+    map.addLayer({
+      id: "news-clusters-new-halo",
+      type: "circle",
+      source: sourceId,
+      filter: ["all", ["has", "point_count"], [">", ["get", "newCount"], 0]],
+      paint: {
+        "circle-color": "#f5a623",
+        "circle-opacity": 0.35,
+        "circle-radius": ["+", ["step", ["get", "point_count"], 18, 25, 23, 100, 29], 6],
+        "circle-stroke-color": "#f5a623",
+        "circle-stroke-width": 2,
+      },
+    });
+    map.addLayer({
+      id: "news-points-new-halo",
+      type: "circle",
+      source: sourceId,
+      filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "isNew"], true]],
+      paint: {
+        "circle-color": "#f5a623",
+        "circle-opacity": 0.35,
+        "circle-radius": ["+", ["interpolate", ["linear"], ["zoom"], 10, 4, 15, 7], 6],
+        "circle-stroke-color": "#f5a623",
+        "circle-stroke-width": 2,
+      },
+    });
+  }
   map.addLayer({
     id: clusterLayerId,
     type: "circle",
@@ -527,12 +572,20 @@ map.on("load", async () => {
       updatedAt: "",
       features: [],
     };
+    const newsLoadedAt = Date.now();
+    newsMapFeatures = newsCollection.features.map((feature) => ({
+      ...feature,
+      properties: {
+        ...feature.properties,
+        isNew: publishedWithinLastDay(feature.properties.published, newsLoadedAt),
+      },
+    }));
     addClusteredSource(
       "news",
       "news-clusters",
       "news-cluster-count",
       "news-points",
-      newsCollection as FeatureCollection,
+      { type: "FeatureCollection", features: newsMapFeatures } as FeatureCollection,
     );
     updateCountsAndStatus();
     updateVisibleStories();
