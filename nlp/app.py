@@ -8,11 +8,14 @@ from pydantic import BaseModel
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    model_names = os.getenv("SPACY_MODELS", "fr_core_news_lg").split(",")
-    app.state.nlp = {
-        model_name.split("_")[0]: spacy.load(model_name.strip())
-        for model_name in model_names
+    model_names = [
+        model_name.strip()
+        for model_name in os.getenv("SPACY_MODELS", "fr_core_news_lg").split(",")
         if model_name.strip()
+    ]
+    app.state.nlp = {
+        model_name.split("_")[0]: spacy.load(model_name)
+        for model_name in model_names
     }
     yield
 
