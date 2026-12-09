@@ -482,6 +482,22 @@ describe("news location extraction", () => {
     ).toBeUndefined();
   });
 
+  it("keeps the optional Nominatim result name", () => {
+    expect(
+      parseNominatimResult({
+        lat: "52.52",
+        lon: "13.42",
+        category: "highway",
+        name: "Karl-Marx-Allee",
+      }),
+    ).toEqual({
+      lat: 52.52,
+      lon: 13.42,
+      category: "highway",
+      name: "Karl-Marx-Allee",
+    });
+  });
+
   it("rejects a BAN result outside department 45 and falls through", async () => {
     const result = await extractLocation(
       item("La rue Édouard Vaillant à Tours"),
