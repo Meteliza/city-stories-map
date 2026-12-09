@@ -568,6 +568,20 @@ describe("news location extraction", () => {
     expect(result).toBeUndefined();
   });
 
+  it("matches an article-led German landmark with matching article case", async () => {
+    const result = await extractLocation(
+      item("Der Bevölkerung"),
+      berlinGazetteers([{ title: "Der Bevölkerung", lat: 52.5189, lon: 13.3761 }]),
+    );
+
+    expect(result).toMatchObject({
+      name: "Der Bevölkerung",
+      lat: 52.5189,
+      lon: 13.3761,
+      precision: "landmark",
+    });
+  });
+
   it("keeps case-insensitive French landmark matching for lowercase articles", async () => {
     const city = { ...cities.orleans, newsLandmarks: [] };
     const result = await extractLocation(
@@ -579,6 +593,80 @@ describe("news location extraction", () => {
       name: "La Source",
       lat: 47.9,
       lon: 1.9,
+      precision: "landmark",
+    });
+  });
+
+  it("matches French landmark apostrophes, accents, and case insensitively", async () => {
+    const city = { ...cities.orleans, newsLandmarks: [] };
+    const result = await extractLocation(
+      item("MUSEE des beaux-arts d’ORLEANS"),
+      {
+        city,
+        communes: [],
+        landmarks: [{ title: "Musée des Beaux-Arts d'Orléans", lat: 47.9, lon: 1.9 }],
+      },
+    );
+
+    expect(result).toMatchObject({
+      name: "Musée des Beaux-Arts d'Orléans",
+      lat: 47.9,
+      lon: 1.9,
+      precision: "landmark",
+    });
+  });
+
+  it("reuses a gazetteer matcher without retaining a previous text match", async () => {
+    const sharedGazetteers = {
+      city: { ...cities.orleans, newsLandmarks: [] },
+      communes: [],
+      landmarks: [
+        { title: "Gare d'Orléans", lat: 47.9, lon: 1.9 },
+        { title: "Cathédrale Sainte-Croix", lat: 47.91, lon: 1.91 },
+      ],
+    };
+    const first = await extractLocation(
+      item("Visite de la Gare d'Orléans"),
+      sharedGazetteers,
+    );
+    const second = await extractLocation(
+      item("Visite de la Cathédrale Sainte-Croix"),
+      sharedGazetteers,
+    );
+
+    expect(first).toMatchObject({ name: "Gare d'Orléans", precision: "landmark" });
+    expect(second).toMatchObject({ name: "Cathédrale Sainte-Croix", precision: "landmark" });
+  });
+
+  it("builds a fresh matcher for a different gazetteer object", async () => {
+    const city = { ...cities.orleans, newsLandmarks: [] };
+    const firstGazetteers = {
+      city,
+      communes: [],
+      landmarks: [{ title: "Gare d'Orléans", lat: 47.9, lon: 1.9 }],
+    };
+    const first = await extractLocation(
+      item("Visite de la Gare d'Orléans"),
+      firstGazetteers,
+    );
+    const freshGazetteers = {
+      city,
+      communes: [],
+      landmarks: [{ title: "Musée des Beaux-Arts d'Orléans", lat: 47.92, lon: 1.92 }],
+    };
+    const result = await extractLocation(
+      item("Visite du Musée des Beaux-Arts d'Orléans"),
+      freshGazetteers,
+    );
+
+    expect(first).toMatchObject({
+      name: "Gare d'Orléans",
+      precision: "landmark",
+    });
+    expect(result).toMatchObject({
+      name: "Musée des Beaux-Arts d'Orléans",
+      lat: 47.92,
+      lon: 1.92,
       precision: "landmark",
     });
   });
