@@ -28,7 +28,7 @@ describe("Worker city selection", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ defaultCity: "tours", cities: ["tours"] });
-    expect(response.headers.get("Cache-Control")).toContain("max-age=");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
   });
 
   it("rejects a disabled city", async () => {

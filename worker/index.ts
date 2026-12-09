@@ -282,7 +282,7 @@ export default {
         return jsonResponse({
           defaultCity: selection.default.id,
           cities: selection.enabled.map((city) => city.id),
-        });
+        }, 200, { "Cache-Control": "no-store" });
       }
       if (url.pathname === "/api/places") return places(request, selection);
       if (url.pathname === "/api/news") return news(request, env, selection);
