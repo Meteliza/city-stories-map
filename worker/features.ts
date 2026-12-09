@@ -9,7 +9,10 @@ export interface PlaceProperties {
   image?: string;
   wikipediaTitle?: string;
   wikipediaUrl?: string;
-  wikidataUrl: string;
+  wikidataUrl?: string;
+  date?: string;
+  approximate?: boolean;
+  source?: "wikidata" | "curated";
 }
 
 export interface PlaceFeature {
@@ -61,7 +64,7 @@ function valueOf(row: WikidataRow, key: string): string | undefined {
   return value || undefined;
 }
 
-function parseCoordinates(wkt: string | undefined): [number, number] | undefined {
+export function parseCoordinates(wkt: string | undefined): [number, number] | undefined {
   if (!wkt) return undefined;
   const match = wkt.match(
     /^\s*Point\s*\(\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s+([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*\)\s*$/i,
@@ -81,7 +84,7 @@ function parseCoordinates(wkt: string | undefined): [number, number] | undefined
   return [longitude, latitude];
 }
 
-function parseYear(date: string | undefined): number | undefined {
+export function parseYear(date: string | undefined): number | undefined {
   if (!date) return undefined;
   const match = date.match(/^\s*([+-]?\d{1,6})(?:-|T|$)/);
   if (!match) return undefined;

@@ -87,6 +87,12 @@ h1 span {
   letter-spacing: -0.035em;
 }
 
+h1 #city-name {
+  margin-top: 0;
+  font-size: 27px;
+  letter-spacing: -0.045em;
+}
+
 .panel-intro {
   margin: 11px 0 17px;
   color: var(--muted);
@@ -159,11 +165,42 @@ h1 span {
   background: #4c83a1;
 }
 
+.news-swatch {
+  background: #7a4fa0;
+}
+
+.news-new-hint {
+  grid-column: 1 / -1;
+  margin: -2px 0 2px 23px;
+  color: #8a7657;
+  font-size: 10px;
+}
+
 .category-count {
   margin-left: auto;
   color: #8a9089;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.city-select-label,
+.news-period-label {
+  display: inline-block;
+  margin: 13px 8px 0 0;
+  color: #737b74;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.city-select,
+.news-period {
+  margin-top: 11px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fffefa;
+  color: var(--ink);
+  font-size: 11px;
 }
 
 .story-panel {
@@ -282,6 +319,10 @@ h1 span {
   background: #4c83a1;
 }
 
+.story-list-dot[data-category="news"] {
+  background: #7a4fa0;
+}
+
 .story-list-title {
   min-width: 0;
   flex: 1;
@@ -299,6 +340,12 @@ h1 span {
   font-variant-numeric: tabular-nums;
 }
 
+.story-list-date {
+  flex: 0 0 auto;
+  color: #7a6789;
+  font-size: 10px;
+}
+
 .story-image {
   display: block;
   width: calc(100% + 48px);
@@ -308,17 +355,33 @@ h1 span {
   background: #ece9df;
 }
 
-.story-category {
+.story-tags {
   display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin: 0 0 11px;
+}
+
+.story-category,
+.story-new-badge {
   padding: 5px 9px;
   border-radius: 100px;
-  background: #edf0ed;
-  color: #47584e;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.story-category {
+  margin: 0;
+  background: #edf0ed;
+  color: #47584e;
+}
+
+.story-new-badge {
+  padding: 4px 8px;
+  background: #fff0d1;
+  color: #9a6200;
 }
 
 .story-category[data-category="event"] {
@@ -334,6 +397,11 @@ h1 span {
 .story-category[data-category="place"] {
   background: #e6eff3;
   color: #396a83;
+}
+
+.story-category[data-category="news"] {
+  background: #f0e8f6;
+  color: #704397;
 }
 
 .story-panel h2 {
@@ -352,6 +420,13 @@ h1 span {
   color: #9a6b2c;
   font-size: 13px;
   font-weight: 700;
+}
+
+.story-location {
+  margin: -4px 0 13px;
+  color: #787e77;
+  font-size: 12px;
+  font-style: italic;
 }
 
 .story-description,
@@ -397,6 +472,131 @@ h1 span {
   text-decoration: underline;
 }
 
+.timeline {
+  position: absolute;
+  z-index: 2;
+  bottom: 42px;
+  left: 50%;
+  width: min(650px, calc(100vw - 440px));
+  min-width: 430px;
+  padding: 11px 16px 10px;
+  border: 1px solid rgb(35 49 45 / 7%);
+  border-radius: 12px;
+  background: rgb(255 253 248 / 96%);
+  box-shadow: 0 8px 25px rgb(36 43 36 / 12%);
+  transform: translateX(-50%);
+}
+
+.timeline-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  color: #667067;
+  font-size: 11px;
+}
+
+.timeline-heading strong {
+  color: #3a4c42;
+  font-size: 12px;
+}
+
+.timeline-ranges {
+  position: relative;
+  height: 21px;
+  margin: 3px 2px 0;
+}
+
+.timeline-ranges::before,
+.timeline-track {
+  position: absolute;
+  top: 9px;
+  height: 4px;
+  border-radius: 4px;
+}
+
+.timeline-ranges::before {
+  right: 0;
+  left: 0;
+  background: #e2e4de;
+  content: "";
+}
+
+.timeline-track {
+  z-index: 1;
+  background: #789581;
+}
+
+.timeline-ranges input[type="range"] {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  width: 100%;
+  height: 21px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  pointer-events: none;
+}
+
+.timeline-ranges input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  background: transparent;
+}
+
+.timeline-ranges input[type="range"]::-moz-range-track {
+  height: 4px;
+  background: transparent;
+}
+
+.timeline-ranges input[type="range"]::-webkit-slider-thumb {
+  width: 15px;
+  height: 15px;
+  margin-top: -5px;
+  appearance: none;
+  border: 2px solid #fffdf8;
+  border-radius: 50%;
+  background: #456b56;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.timeline-ranges input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #fffdf8;
+  border-radius: 50%;
+  background: #456b56;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.timeline-eras {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  overflow-x: auto;
+  padding-top: 3px;
+}
+
+.timeline-eras button {
+  flex: 0 0 auto;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #737a73;
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.timeline-eras button:hover,
+.timeline-eras button.is-active {
+  background: #e8eee8;
+  color: #385745;
+}
+
 .map-attribution {
   position: absolute;
   z-index: 1;
@@ -412,7 +612,7 @@ h1 span {
 }
 
 .maplibregl-ctrl-bottom-right {
-  bottom: 48px;
+  bottom: 132px;
 }
 
 @media (max-width: 640px) {
@@ -437,6 +637,10 @@ h1 span {
     font-size: 18px;
   }
 
+  h1 #city-name {
+    font-size: 23px;
+  }
+
   .panel-intro {
     margin: 7px 0 10px;
     font-size: 12px;
@@ -448,7 +652,7 @@ h1 span {
   }
 
   .category-filters {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 5px;
     padding-top: 10px;
   }
@@ -474,6 +678,18 @@ h1 span {
   }
 
   .category-count {
+    font-size: 10px;
+  }
+
+  .city-select-label,
+  .news-period-label {
+    margin-top: 10px;
+    font-size: 10px;
+  }
+
+  .city-select,
+  .news-period {
+    margin-top: 8px;
     font-size: 10px;
   }
 
@@ -505,11 +721,39 @@ h1 span {
 
   .map-attribution {
     right: 8px;
-    bottom: 7px;
-    font-size: 9px;
+    bottom: 5px;
+    max-width: calc(100vw - 16px);
+    font-size: 8px;
   }
 
   .maplibregl-ctrl-bottom-right {
-    bottom: 44px;
+    bottom: 150px;
+  }
+
+  .timeline {
+    bottom: 49px;
+    left: 12px;
+    width: calc(100vw - 24px);
+    min-width: 0;
+    padding: 8px 10px 7px;
+    transform: none;
+  }
+
+  .timeline-heading {
+    font-size: 10px;
+  }
+
+  .timeline-heading strong {
+    font-size: 11px;
+  }
+
+  .timeline-eras {
+    justify-content: flex-start;
+    gap: 3px;
+  }
+
+  .timeline-eras button {
+    padding: 4px 6px;
+    font-size: 9px;
   }
 }
