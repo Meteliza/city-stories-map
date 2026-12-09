@@ -69,6 +69,12 @@ describe("German language rules", () => {
     ).toEqual(["Bahnhof Zoo"]);
   });
 
+  it("classifies a gazetteer commune before German place terms", () => {
+    expect(
+      placeEntityCandidates(["Wannsee"], ["Wannsee"], [], languageRules("de")),
+    ).toEqual([{ kind: "commune", name: "Wannsee" }]);
+  });
+
   it("uses the German street geocoder result as street precision", async () => {
     const result = await extractLocation(
       item("Unfall an der Karl-Marx-Allee in Friedrichshain"),

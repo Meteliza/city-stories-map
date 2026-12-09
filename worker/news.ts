@@ -311,10 +311,10 @@ export function placeEntityCandidates(
     const normalized = normalizeInsensitive(name);
     if (seen.has(normalized) || normalizedStopwords.has(normalized)) continue;
     seen.add(normalized);
-    if (rules.isPlaceEntity(normalized)) {
-      candidates.push({ kind: "place", name });
-    } else if (communeNames.has(normalized)) {
+    if (communeNames.has(normalized)) {
       candidates.push({ kind: "commune", name });
+    } else if (rules.isPlaceEntity(normalized)) {
+      candidates.push({ kind: "place", name });
     }
   }
   return candidates;
