@@ -285,18 +285,61 @@ export function parseNominatimResult(
   };
 }
 
-function hasWholeWord(text: string, word: string, caseSensitive: boolean): boolean {
+const letterOrNumber = /^[\p{L}\p{N}]$/u;
+
+function codePointBefore(source: string, index: number): string {
+  const previousCodeUnit = source.charCodeAt(index - 1);
+  if (previousCodeUnit >= 0xdc00 && previousCodeUnit <= 0xdfff && index >= 2) {
+    const firstCodeUnit = source.charCodeAt(index - 2);
+    if (firstCodeUnit >= 0xd800 && firstCodeUnit <= 0xdbff) {
+      return source.slice(index - 2, index);
+    }
+  }
+  return source[index - 1] ?? "";
+}
+
+function codePointAt(source: string, index: number): string {
+  const firstCodeUnit = source.charCodeAt(index);
+  if (firstCodeUnit >= 0xd800 && firstCodeUnit <= 0xdbff && index + 1 < source.length) {
+    const secondCodeUnit = source.charCodeAt(index + 1);
+    if (secondCodeUnit >= 0xdc00 && secondCodeUnit <= 0xdfff) {
+      return source.slice(index, index + 2);
+    }
+  }
+  return source[index] ?? "";
+}
+
+function containsWholeWord(source: string, target: string): boolean {
+  if (!target) return false;
+
+  let from = 0;
+  while (true) {
+    const position = source.indexOf(target, from);
+    if (position === -1) return false;
+
+    const afterPosition = position + target.length;
+    const before = position === 0 ? "" : codePointBefore(source, position);
+    const after = afterPosition === source.length ? "" : codePointAt(source, afterPosition);
+    if (
+      (position === 0 || !letterOrNumber.test(before)) &&
+      (afterPosition === source.length || !letterOrNumber.test(after))
+    ) {
+      return true;
+    }
+    from = position + 1;
+  }
+}
+
+export function hasWholeWord(text: string, word: string, caseSensitive: boolean): boolean {
   const source = caseSensitive ? normalizeApostrophes(text) : normalizeInsensitive(text);
   const target = caseSensitive ? normalizeApostrophes(word) : normalizeInsensitive(word);
-  const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const expression = new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, "u");
-  return expression.test(source);
+  return containsWholeWord(source, target);
 }
 
 interface LandmarkMatcher {
   landmark: Landmark;
   caseSensitive: boolean;
-  pattern: RegExp;
+  target: string;
   indexToken?: string;
 }
 
@@ -324,18 +367,13 @@ function getLandmarkMatchers(
     const target = caseSensitive
       ? normalizeApostrophes(landmark.title)
       : normalizeInsensitive(landmark.title);
-    const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const pattern = new RegExp(
-      `(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`,
-      "u",
-    );
     const tokens = target.match(/[\p{L}\p{N}]+/gu) ?? [];
     const indexToken = tokens.reduce(
       (longest, token) =>
         !longest || Array.from(token).length > Array.from(longest).length ? token : longest,
       "",
     );
-    return { landmark, caseSensitive, pattern, ...(indexToken ? { indexToken } : {}) };
+    return { landmark, caseSensitive, target, ...(indexToken ? { indexToken } : {}) };
   });
   landmarkMatchers.set(gazetteers, matchers);
   return matchers;
@@ -354,7 +392,10 @@ function findGazetteerLandmark(
   return matchers.find((matcher) => {
     const source = matcher.caseSensitive ? sensitiveText : insensitiveText;
     const tokens = matcher.caseSensitive ? sensitiveTokens : insensitiveTokens;
-    return (!matcher.indexToken || tokens.has(matcher.indexToken)) && matcher.pattern.test(source);
+    return (
+      (!matcher.indexToken || tokens.has(matcher.indexToken)) &&
+      containsWholeWord(source, matcher.target)
+    );
   })?.landmark;
 }
 

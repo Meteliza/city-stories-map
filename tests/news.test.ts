@@ -3,6 +3,7 @@ import { cities } from "../src/shared/cities";
 import {
   articleExcerpt,
   extractLocation,
+  hasWholeWord,
   isAllowedFeedLink,
   parseNominatimResult,
   parseRss,
@@ -67,6 +68,47 @@ function berlinGazetteers(landmarks: LocationGazetteers["landmarks"]): LocationG
 function item(title: string, link = "https://example.test/article"): RssItem {
   return { title, link, pubDate: "2025-01-01T12:00:00.000Z", description: "" };
 }
+
+describe("whole-word matching", () => {
+  it("matches at the start, at the end, and across the whole string", () => {
+    expect(hasWholeWord("Mitte und weiter", "Mitte", true)).toBe(true);
+    expect(hasWholeWord("vor der Mitte", "Mitte", true)).toBe(true);
+    expect(hasWholeWord("Mitte", "Mitte", true)).toBe(true);
+  });
+
+  it("rejects matches adjacent to letters or digits", () => {
+    expect(hasWholeWord("Mittelpunkt", "Mitte", true)).toBe(false);
+    expect(hasWholeWord("Bezirksmitte", "Mitte", true)).toBe(false);
+    expect(hasWholeWord("A100", "A10", true)).toBe(false);
+    expect(hasWholeWord("XOrléansé", "Orléans", true)).toBe(false);
+  });
+
+  it("continues after an embedded occurrence to find a standalone one", () => {
+    expect(hasWholeWord("Mittelweg und Mitte", "Mitte", true)).toBe(true);
+  });
+
+  it("uses Unicode code points when checking astral neighbors", () => {
+    expect(hasWholeWord("🙂Mitte🙂", "Mitte", true)).toBe(true);
+    expect(hasWholeWord("𠀀Mitte", "Mitte", true)).toBe(false);
+    expect(hasWholeWord("Mitte𠀀", "Mitte", true)).toBe(false);
+  });
+
+  it("normalizes apostrophes and case-insensitive accents", () => {
+    expect(hasWholeWord("Visite d’Orléans", "d'Orléans", true)).toBe(true);
+    expect(
+      hasWholeWord(
+        "MUSEE des beaux-arts d’ORLEANS",
+        "Musée des Beaux-Arts d'Orléans",
+        false,
+      ),
+    ).toBe(true);
+  });
+
+  it("does not match an empty target", () => {
+    expect(hasWholeWord("", "", true)).toBe(false);
+    expect(hasWholeWord(" ", "", false)).toBe(false);
+  });
+});
 
 describe("RSS parsing", () => {
   it("decodes CDATA and entities, strips description HTML, and normalizes pubDate", () => {
