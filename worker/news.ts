@@ -293,6 +293,71 @@ function hasWholeWord(text: string, word: string, caseSensitive: boolean): boole
   return expression.test(source);
 }
 
+interface LandmarkMatcher {
+  landmark: Landmark;
+  caseSensitive: boolean;
+  pattern: RegExp;
+  indexToken?: string;
+}
+
+const landmarkMatchers = new WeakMap<LocationGazetteers, LandmarkMatcher[]>();
+
+function getLandmarkMatchers(
+  gazetteers: LocationGazetteers,
+  rules: LanguageRules,
+): LandmarkMatcher[] {
+  const cached = landmarkMatchers.get(gazetteers);
+  if (cached) return cached;
+
+  const stopwords = new Set(gazetteers.city.landmarkStopwords.map(normalizeInsensitive));
+  const communeNames = new Set(gazetteers.communes.map((commune) => normalizeInsensitive(commune.nom)));
+  const landmarks = gazetteers.landmarks
+    .filter(
+      (landmark) =>
+        Array.from(landmark.title).length >= 6 &&
+        !communeNames.has(normalizeInsensitive(landmark.title)) &&
+        !stopwords.has(normalizeInsensitive(landmark.title)),
+    )
+    .sort((first, second) => Array.from(second.title).length - Array.from(first.title).length);
+  const matchers = landmarks.map((landmark): LandmarkMatcher => {
+    const caseSensitive = rules.landmarkCaseSensitive(landmark.title);
+    const target = caseSensitive
+      ? normalizeApostrophes(landmark.title)
+      : normalizeInsensitive(landmark.title);
+    const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(
+      `(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`,
+      "u",
+    );
+    const tokens = target.match(/[\p{L}\p{N}]+/gu) ?? [];
+    const indexToken = tokens.reduce(
+      (longest, token) =>
+        !longest || Array.from(token).length > Array.from(longest).length ? token : longest,
+      "",
+    );
+    return { landmark, caseSensitive, pattern, ...(indexToken ? { indexToken } : {}) };
+  });
+  landmarkMatchers.set(gazetteers, matchers);
+  return matchers;
+}
+
+function findGazetteerLandmark(
+  text: string,
+  gazetteers: LocationGazetteers,
+  rules: LanguageRules,
+): Landmark | undefined {
+  const matchers = getLandmarkMatchers(gazetteers, rules);
+  const sensitiveText = normalizeApostrophes(text);
+  const insensitiveText = normalizeInsensitive(text);
+  const sensitiveTokens = new Set(sensitiveText.match(/[\p{L}\p{N}]+/gu) ?? []);
+  const insensitiveTokens = new Set(insensitiveText.match(/[\p{L}\p{N}]+/gu) ?? []);
+  return matchers.find((matcher) => {
+    const source = matcher.caseSensitive ? sensitiveText : insensitiveText;
+    const tokens = matcher.caseSensitive ? sensitiveTokens : insensitiveTokens;
+    return (!matcher.indexToken || tokens.has(matcher.indexToken)) && matcher.pattern.test(source);
+  })?.landmark;
+}
+
 export function placeEntityCandidates(
   entities: string[],
   communes: string[],
@@ -609,19 +674,7 @@ export async function extractLocation(
     }
   }
 
-  const stopwords = new Set(gazetteers.city.landmarkStopwords.map(normalizeInsensitive));
-  const communeNames = new Set(gazetteers.communes.map((commune) => normalizeInsensitive(commune.nom)));
-  const landmarks = gazetteers.landmarks
-    .filter(
-      (landmark) =>
-        Array.from(landmark.title).length >= 6 &&
-        !communeNames.has(normalizeInsensitive(landmark.title)) &&
-        !stopwords.has(normalizeInsensitive(landmark.title)),
-    )
-    .sort((first, second) => Array.from(second.title).length - Array.from(first.title).length);
-  const landmark = landmarks.find((candidate) =>
-    hasWholeWord(text, candidate.title, rules.landmarkCaseSensitive(candidate.title)),
-  );
+  const landmark = findGazetteerLandmark(text, gazetteers, rules);
   if (landmark) {
     return {
       name: landmark.title,
