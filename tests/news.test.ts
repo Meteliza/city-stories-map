@@ -486,6 +486,32 @@ describe("news location extraction", () => {
     ).toBeUndefined();
   });
 
+  it("matches expected communes in Nominatim district address fields", () => {
+    expect(
+      parseNominatimResult(
+        {
+          lat: "52.5",
+          lon: "13.4",
+          category: "highway",
+          address: { city: "Berlin", suburb: "Kreuzberg" },
+        },
+        "Kreuzberg",
+      ),
+    ).toMatchObject({ lat: 52.5, lon: 13.4, category: "highway" });
+
+    expect(
+      parseNominatimResult(
+        {
+          lat: "52.5",
+          lon: "13.4",
+          category: "highway",
+          address: { city: "Berlin", suburb: "Neukölln" },
+        },
+        "Kreuzberg",
+      ),
+    ).toBeUndefined();
+  });
+
   it("keeps the optional Nominatim result name", () => {
     expect(
       parseNominatimResult({

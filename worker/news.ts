@@ -261,7 +261,15 @@ export function parseNominatimResult(
   if (expectedCommune) {
     if (!candidate.address || typeof candidate.address !== "object") return undefined;
     const address = candidate.address as Record<string, unknown>;
-    const matchesCommune = ["city", "town", "village", "municipality"].some(
+    const matchesCommune = [
+      "city",
+      "town",
+      "village",
+      "municipality",
+      "suburb",
+      "city_district",
+      "borough",
+    ].some(
       (key) =>
         typeof address[key] === "string" &&
         normalizeInsensitive(address[key]) === normalizeInsensitive(expectedCommune),
