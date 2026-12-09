@@ -234,16 +234,21 @@ function makeNominatimGeocoder(
   baseUrl: string,
   minIntervalMsOption: string | undefined,
   maxLookupsOption: string | undefined,
-): (name: string, commune?: string) => Promise<PlaceGeocodeResult | undefined> {
+): (
+  name: string,
+  commune?: string,
+  options?: { highwayOnly?: boolean },
+) => Promise<PlaceGeocodeResult | undefined> {
   const requests = new Map<string, Promise<PlaceGeocodeResult | undefined>>();
   const minIntervalMs = positiveInteger(minIntervalMsOption, 15_000);
   const maxLookups = positiveInteger(maxLookupsOption, 10);
   let callCount = 0;
 
-  return (name, commune) => {
+  return (name, commune, options) => {
+    const highwayOnly = options?.highwayOnly === true;
     const normalizedName = normalizePlaceName(name);
     const normalizedCommune = commune ? normalizePlaceName(commune) : "";
-    const key = `nominatim:${normalizedName}${normalizedCommune ? `, ${normalizedCommune}` : ""}`;
+    const key = `nominatim:${normalizedName}${normalizedCommune ? `, ${normalizedCommune}` : ""}${highwayOnly ? ":highway" : ""}`;
     const pending = requests.get(key);
     if (pending) return pending;
 
@@ -276,7 +281,7 @@ function makeNominatimGeocoder(
       const endpoint = new URL(`${baseUrl.replace(/\/+$/u, "")}/search`);
       endpoint.searchParams.set("q", commune ? `${name}, ${commune}` : name);
       endpoint.searchParams.set("format", "jsonv2");
-      endpoint.searchParams.set("limit", "1");
+      endpoint.searchParams.set("limit", highwayOnly ? "5" : "1");
       endpoint.searchParams.set("viewbox", viewbox);
       endpoint.searchParams.set("bounded", "1");
       endpoint.searchParams.set("countrycodes", city.countryCode);
@@ -288,7 +293,11 @@ function makeNominatimGeocoder(
         });
         if (!response.ok) return undefined;
         const results = (await response.json()) as unknown[];
-        const result = parseNominatimResult(results[0], commune) ?? null;
+        const result = highwayOnly
+          ? results
+              .map((candidate) => parseNominatimResult(candidate, commune))
+              .find((candidate) => candidate?.category === "highway") ?? null
+          : parseNominatimResult(results[0], commune) ?? null;
         await kv.put(key, JSON.stringify({ result }), {
           expirationTtl: 30 * DAY_SECONDS,
         });
@@ -437,7 +446,7 @@ export async function refreshNews(
     city.countryCode === "fr"
       ? makeGeocoder(city, kv)
       : async (candidate, commune) => {
-          const result = await geocodePlace?.(candidate, commune);
+          const result = await geocodePlace?.(candidate, commune, { highwayOnly: true });
           if (!result || result.category !== "highway") return undefined;
           return {
             lat: result.lat,

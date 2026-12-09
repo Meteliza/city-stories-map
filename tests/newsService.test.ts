@@ -269,6 +269,13 @@ describe("non-French Nominatim street geocoding", () => {
         return new Response(
           JSON.stringify([
             {
+              lat: "52.51",
+              lon: "13.4",
+              category: "tourism",
+              name: "Landmark",
+              address: { city: "Berlin" },
+            },
+            {
               lat: "52.52",
               lon: "13.42",
               category: "highway",
@@ -295,8 +302,11 @@ describe("non-French Nominatim street geocoding", () => {
       locationName: "Friedrichstraße",
       precision: "street",
     });
+    expect(collection.features[0]?.geometry.coordinates).toEqual([13.42, 52.52]);
     const nominatimUrl = requests.find((url) => url.hostname === "nominatim.test");
     expect(nominatimUrl?.searchParams.get("countrycodes")).toBe("de");
+    expect(nominatimUrl?.searchParams.get("limit")).toBe("5");
+    expect([...kv.values.keys()].some((key) => key.endsWith(":highway"))).toBe(true);
     expect(fetchStub.mock.calls.find(([input]) => requestUrl(input).hostname === "feed.test"))
       .toBeDefined();
   });
