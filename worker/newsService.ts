@@ -248,7 +248,7 @@ function makeNominatimGeocoder(
     const highwayOnly = options?.highwayOnly === true;
     const normalizedName = normalizePlaceName(name);
     const normalizedCommune = commune ? normalizePlaceName(commune) : "";
-    const key = `nominatim:${normalizedName}${normalizedCommune ? `, ${normalizedCommune}` : ""}${highwayOnly ? ":highway" : ""}`;
+    const key = `nominatim:${city.id}:${normalizedName}${normalizedCommune ? `, ${normalizedCommune}` : ""}${highwayOnly ? ":highway" : ""}`;
     const pending = requests.get(key);
     if (pending) return pending;
 

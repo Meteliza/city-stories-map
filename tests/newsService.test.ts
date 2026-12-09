@@ -362,6 +362,75 @@ describe("non-French Nominatim street geocoding", () => {
 
     expect(collection.features).toHaveLength(0);
   });
+
+  it("scopes Nominatim cache entries by city when no commune is supplied", async () => {
+    const berlinCities = ["berlin-one", "berlin-two"].map((id) => ({
+      ...cities.berlin,
+      id,
+      newsFeeds: [
+        {
+          id: "test",
+          name: "Berlin test feed",
+          url: "https://feed.test/rss",
+          linkHosts: ["example.test"],
+        },
+      ],
+    }));
+    const nominatimRequests: URL[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.hostname === "query.wikidata.org") {
+          return new Response(JSON.stringify({ results: { bindings: [] } }));
+        }
+        if (url.hostname === "feed.test") {
+          return new Response(rss("Meldung am Olympiastadion", "Fri, 03 Jan 2025 12:00:00 GMT"));
+        }
+        if (url.hostname === "example.test") {
+          return new Response("<article><p>Article text for extraction.</p></article>");
+        }
+        if (url.hostname === "nlp.test") {
+          return new Response(JSON.stringify({ entities: ["Olympiastadion"] }));
+        }
+        if (url.hostname === "nominatim.test") {
+          nominatimRequests.push(url);
+          return new Response(
+            JSON.stringify([
+              {
+                lat: "52.51",
+                lon: "13.4",
+                category: "tourism",
+                name: "Olympiastadion",
+              },
+            ]),
+          );
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      }),
+    );
+
+    const kv = makeKv();
+    for (const city of berlinCities) {
+      await refreshNews(
+        city,
+        kv as unknown as KVNamespace,
+        async () => ({ type: "FeatureCollection", features: [] }),
+        {
+          nlpUrl: "https://nlp.test",
+          nominatimUrl: "https://nominatim.test",
+          nominatimMinIntervalMs: "1",
+        },
+        new Date("2025-01-03T12:00:00.000Z"),
+      );
+    }
+
+    expect(nominatimRequests).toHaveLength(2);
+    expect(nominatimRequests.map((url) => url.searchParams.get("q"))).toEqual([
+      "Olympiastadion",
+      "Olympiastadion",
+    ]);
+  });
 });
 
 describe("article NLP language", () => {
