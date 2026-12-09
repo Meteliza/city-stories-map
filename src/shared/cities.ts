@@ -9,7 +9,8 @@ export interface City {
   zoom: number;
   radiusKm: number;
   lang: string;
-  departmentCode: string;
+  countryCode: string;
+  gazetteer: { source: "fr-geo-api"; departmentCode: string } | { source: "wikidata" };
   newsRadiusKm: number;
   landmarkStopwords: string[];
   newsLandmarks: {
@@ -34,7 +35,8 @@ export const cities: Record<string, City> = {
     zoom: 14,
     radiusKm: 5,
     lang: "fr",
-    departmentCode: "45",
+    countryCode: "fr",
+    gazetteer: { source: "fr-geo-api", departmentCode: "45" },
     newsRadiusKm: 30,
     landmarkStopwords: [
       "Loire",
@@ -145,7 +147,8 @@ export const cities: Record<string, City> = {
     zoom: 14,
     radiusKm: 5,
     lang: "fr",
-    departmentCode: "37",
+    countryCode: "fr",
+    gazetteer: { source: "fr-geo-api", departmentCode: "37" },
     newsRadiusKm: 30,
     landmarkStopwords: [
       "Loire",
@@ -244,7 +247,8 @@ export const cities: Record<string, City> = {
     zoom: 14,
     radiusKm: 5,
     lang: "fr",
-    departmentCode: "41",
+    countryCode: "fr",
+    gazetteer: { source: "fr-geo-api", departmentCode: "41" },
     newsRadiusKm: 30,
     landmarkStopwords: [
       "Loire",
@@ -330,6 +334,75 @@ export const cities: Record<string, City> = {
       },
     ],
   },
+  berlin: {
+    id: "berlin",
+    name: "Berlin",
+    wikidataId: "Q64",
+    center: { lat: 52.52, lon: 13.405 },
+    zoom: 14,
+    radiusKm: 5,
+    lang: "de",
+    countryCode: "de",
+    gazetteer: { source: "wikidata" },
+    newsRadiusKm: 30,
+    landmarkStopwords: [
+      "Berlin",
+      "Brandenburg",
+      "Berlin-Brandenburg",
+      "Deutschland",
+      "Spree",
+      "Havel",
+      "Europa",
+    ],
+    newsLandmarks: [],
+    newsFeeds: [
+      {
+        id: "rbb24",
+        name: "rbb24",
+        url: "https://www.rbb24.de/aktuell/index.xml/feed=rss.xml",
+        linkHosts: ["rbb24.de"],
+      },
+      {
+        id: "tagesspiegel",
+        name: "Tagesspiegel",
+        url: "https://www.tagesspiegel.de/contentexport/feed/berlin",
+        linkHosts: ["tagesspiegel.de"],
+      },
+      {
+        id: "taz",
+        name: "taz Berlin",
+        url: "https://taz.de/Berlin/!p4649;rss/",
+        linkHosts: ["taz.de"],
+      },
+    ],
+  },
 };
 
 export const defaultCity = "orleans";
+
+export function enabledCities(option: string | undefined): City[] {
+  const ids = new Set((option ?? "").split(",").map((id) => id.trim()).filter(Boolean));
+  const configured = Object.values(cities);
+  if (ids.size === 0) return configured;
+
+  for (const id of ids) {
+    if (!configured.some((city) => city.id === id)) {
+      throw new Error(`Unknown city id in CITIES: ${id}`);
+    }
+  }
+  return configured.filter((city) => ids.has(city.id));
+}
+
+export function resolveDefaultCity(enabled: City[], option: string | undefined): City {
+  const requested = option?.trim();
+  if (requested) {
+    const city = enabled.find((candidate) => candidate.id === requested);
+    if (!city) throw new Error(`DEFAULT_CITY is not enabled: ${requested}`);
+    return city;
+  }
+
+  const preferred = enabled.find((city) => city.id === defaultCity);
+  if (preferred) return preferred;
+  if (enabled[0]) return enabled[0];
+  throw new Error("No cities are enabled");
+}

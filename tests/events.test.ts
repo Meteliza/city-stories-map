@@ -128,6 +128,17 @@ describe("historical event features", () => {
     expect(features[0].properties.date).toBe("1429-01-01");
   });
 
+  it("builds curated Wikipedia links using the city's language", () => {
+    const features = curatedEventsToFeatures(
+      [curated("berlin-history", "Berlin wall")],
+      "de",
+    );
+
+    expect(features[0].properties.wikipediaUrl).toBe(
+      "https://de.wikipedia.org/wiki/Berlin_wall",
+    );
+  });
+
   it("prefers curated events over Wikidata events with the same article title", () => {
     const curatedFeatures = curatedEventsToFeatures([
       curated("orleans-siege-1428", "Siège d'Orléans (1428-1429)"),

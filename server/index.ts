@@ -2,8 +2,12 @@ import { serve } from "@hono/node-server";
 import postgres from "postgres";
 import { readFile, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
+import { enabledCities, resolveDefaultCity } from "../src/shared/cities";
 import worker, { type Env } from "../worker/index";
 import { createNewsArchive } from "./newsArchive";
+
+const enabled = enabledCities(process.env.CITIES);
+resolveDefaultCity(enabled, process.env.DEFAULT_CITY);
 
 const databaseUrl = process.env.DATABASE_URL;
 const sql = databaseUrl ? postgres(databaseUrl) : postgres();
@@ -147,6 +151,8 @@ const env: Env = {
   ASSETS: { fetch: fetchAssets } as unknown as Fetcher,
   NEWS: kv as unknown as KVNamespace,
   NEWS_ARCHIVE: newsArchive,
+  CITIES: process.env.CITIES,
+  DEFAULT_CITY: process.env.DEFAULT_CITY,
   NLP_URL: process.env.NLP_URL,
   NOMINATIM_URL: process.env.NOMINATIM_URL,
   NOMINATIM_MIN_INTERVAL_MS: process.env.NOMINATIM_MIN_INTERVAL_MS,

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { cities } from "../src/shared/cities";
+import {
+  cities,
+  defaultCity,
+  enabledCities,
+  resolveDefaultCity,
+} from "../src/shared/cities";
 import {
   distanceKm,
   type CuratedEvent,
@@ -70,6 +75,39 @@ describe("configured cities", () => {
   });
 });
 
+describe("enabled city selection", () => {
+  it("uses all cities for an unset or blank option", () => {
+    expect(enabledCities(undefined)).toEqual(Object.values(cities));
+    expect(enabledCities("  ")).toEqual(Object.values(cities));
+  });
+
+  it("returns selected cities in configuration order", () => {
+    expect(enabledCities(" blois, tours , , orleans ").map((city) => city.id)).toEqual([
+      "orleans",
+      "tours",
+      "blois",
+    ]);
+  });
+
+  it("rejects unknown city IDs", () => {
+    expect(() => enabledCities("orleans, unknown")).toThrow(
+      "Unknown city id in CITIES: unknown",
+    );
+  });
+
+  it("uses the configured default when enabled, otherwise the first enabled city", () => {
+    expect(resolveDefaultCity(enabledCities(undefined), undefined).id).toBe(defaultCity);
+    expect(resolveDefaultCity(enabledCities("blois,tours"), undefined).id).toBe("tours");
+    expect(resolveDefaultCity(enabledCities("blois,tours"), "blois").id).toBe("blois");
+  });
+
+  it("rejects a configured default that is not enabled", () => {
+    expect(() => resolveDefaultCity(enabledCities("tours"), "orleans")).toThrow(
+      "DEFAULT_CITY is not enabled: orleans",
+    );
+  });
+});
+
 describe("city landmark matching", () => {
   async function locate(cityId: "tours" | "blois", title: string, description = "") {
     const city = cities[cityId];
@@ -78,7 +116,10 @@ describe("city landmark matching", () => {
       communes: [
         {
           nom: city.name,
-          code: `${city.departmentCode}000`,
+          code:
+            city.gazetteer.source === "fr-geo-api"
+              ? `${city.gazetteer.departmentCode}000`
+              : `${city.id}-city`,
           centre: {
             type: "Point",
             coordinates: [city.center.lon, city.center.lat],

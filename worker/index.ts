@@ -1,4 +1,8 @@
-import { cities, defaultCity } from "../src/shared/cities";
+import {
+  cities,
+  enabledCities,
+  resolveDefaultCity,
+} from "../src/shared/cities";
 import type { City } from "../src/shared/cities";
 import bloisHistory from "./data/blois-history.json";
 import orleansHistory from "./data/orleans-history.json";
@@ -24,6 +28,8 @@ export interface Env {
   ASSETS: Fetcher;
   NEWS: KVNamespace;
   NEWS_ARCHIVE?: NewsArchive;
+  CITIES?: string;
+  DEFAULT_CITY?: string;
   NLP_URL?: string;
   NOMINATIM_URL?: string;
   NOMINATIM_MIN_INTERVAL_MS?: string;
@@ -54,6 +60,16 @@ const curatedHistory: Record<string, CuratedEvent[]> = {
   tours: toursHistory as CuratedEvent[],
   blois: bloisHistory as CuratedEvent[],
 };
+
+interface CitySelection {
+  enabled: City[];
+  default: City;
+}
+
+function citySelection(env: Env): CitySelection {
+  const enabled = enabledCities(env.CITIES);
+  return { enabled, default: resolveDefaultCity(enabled, env.DEFAULT_CITY) };
+}
 
 function newsRefreshOptions(env: Env): RefreshNewsOptions {
   return {
@@ -100,9 +116,11 @@ async function cached<T>(
   return response;
 }
 
-function cityFor(requestUrl: URL): City | undefined {
-  const cityId = requestUrl.searchParams.get("city") ?? defaultCity;
-  return cities[cityId];
+function cityFor(requestUrl: URL, selection: CitySelection): City | undefined {
+  const cityId = requestUrl.searchParams.get("city");
+  return cityId === null
+    ? selection.default
+    : selection.enabled.find((city) => city.id === cityId);
 }
 
 async function queryWikidata(query: string): Promise<WikidataRow[]> {
@@ -122,10 +140,13 @@ async function queryWikidata(query: string): Promise<WikidataRow[]> {
 
 async function loadPlacesData(city: City): Promise<PlacesCollection> {
   const placesSparql = placesQuery
+    .replaceAll("{{LANG}}", city.lang)
     .replaceAll("{{LON}}", String(city.center.lon))
     .replaceAll("{{LAT}}", String(city.center.lat))
     .replaceAll("{{RADIUS_KM}}", String(city.radiusKm));
-  const eventsSparql = eventsQuery.replaceAll("{{CITY_QID}}", city.wikidataId);
+  const eventsSparql = eventsQuery
+    .replaceAll("{{LANG}}", city.lang)
+    .replaceAll("{{CITY_QID}}", city.wikidataId);
   const [placesResult, eventsResult] = await Promise.allSettled([
     queryWikidata(placesSparql),
     queryWikidata(eventsSparql),
@@ -137,7 +158,7 @@ async function loadPlacesData(city: City): Promise<PlacesCollection> {
     eventsResult.status === "fulfilled"
       ? wikidataEventsToFeatures(eventsResult.value, city)
       : [];
-  const curatedEvents = curatedEventsToFeatures(curatedHistory[city.id] ?? []);
+  const curatedEvents = curatedEventsToFeatures(curatedHistory[city.id] ?? [], city.lang);
   return mergeEventFeatures(placeFeatures, wikidataEvents, curatedEvents);
 }
 
@@ -148,9 +169,9 @@ async function getPlacesData(city: City): Promise<PlacesCollection> {
   return (await response.json()) as PlacesCollection;
 }
 
-async function places(request: Request): Promise<Response> {
+async function places(request: Request, selection: CitySelection): Promise<Response> {
   const url = new URL(request.url);
-  const city = cityFor(url);
+  const city = cityFor(url, selection);
   if (!city) return jsonResponse({ error: "Unknown city" }, 404, { "Cache-Control": "no-store" });
 
   const key = new URLSearchParams({ city: city.id, version: PLACES_CACHE_VERSION });
@@ -165,9 +186,13 @@ async function places(request: Request): Promise<Response> {
   }
 }
 
-async function news(request: Request, env: Env): Promise<Response> {
+async function news(
+  request: Request,
+  env: Env,
+  selection: CitySelection,
+): Promise<Response> {
   const url = new URL(request.url);
-  const city = cityFor(url);
+  const city = cityFor(url, selection);
   if (!city) return jsonResponse({ error: "Unknown city" }, 404, { "Cache-Control": "no-store" });
   const query = parseNewsQuery(url.searchParams);
   if ("error" in query) {
@@ -199,9 +224,9 @@ async function news(request: Request, env: Env): Promise<Response> {
   }
 }
 
-async function summary(request: Request): Promise<Response> {
+async function summary(request: Request, selection: CitySelection): Promise<Response> {
   const url = new URL(request.url);
-  const city = cityFor(url);
+  const city = cityFor(url, selection);
   if (!city) return jsonResponse({ error: "Unknown city" }, 404, { "Cache-Control": "no-store" });
 
   const title = url.searchParams.get("title")?.trim();
@@ -240,18 +265,41 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
+      let selection: CitySelection;
+      try {
+        selection = citySelection(env);
+      } catch (error) {
+        return jsonResponse(
+          { error: error instanceof Error ? error.message : "Invalid city configuration" },
+          500,
+          { "Cache-Control": "no-store" },
+        );
+      }
       if (request.method !== "GET") {
         return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET" });
       }
-      if (url.pathname === "/api/places") return places(request);
-      if (url.pathname === "/api/news") return news(request, env);
-      if (url.pathname === "/api/summary") return summary(request);
+      if (url.pathname === "/api/cities") {
+        return jsonResponse({
+          defaultCity: selection.default.id,
+          cities: selection.enabled.map((city) => city.id),
+        });
+      }
+      if (url.pathname === "/api/places") return places(request, selection);
+      if (url.pathname === "/api/news") return news(request, env, selection);
+      if (url.pathname === "/api/summary") return summary(request, selection);
       return jsonResponse({ error: "Not found" }, 404, { "Cache-Control": "no-store" });
     }
     return env.ASSETS.fetch(request);
   },
   scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
-    const refreshes = Object.values(cities)
+    let selection: CitySelection;
+    try {
+      selection = citySelection(env);
+    } catch (error) {
+      console.error("Invalid city configuration", error);
+      return;
+    }
+    const refreshes = selection.enabled
       .filter((city) => city.newsFeeds.length > 0)
       .map((city) => refreshNews(city, env.NEWS, () => getPlacesData(city), newsRefreshOptions(env)));
     ctx.waitUntil(Promise.allSettled(refreshes));

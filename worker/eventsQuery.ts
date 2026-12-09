@@ -6,8 +6,8 @@ export const eventsQuery = `SELECT ?item ?itemLabel ?itemDescription (MIN(?d) AS
   FILTER NOT EXISTS { ?item wdt:P31/wdt:P279* wd:Q27020041 . }
   OPTIONAL { ?item wdt:P625 ?c }
   OPTIONAL { ?item wdt:P276 ?loc . ?loc wdt:P625 ?lc . }
-  OPTIONAL { ?article schema:about ?item ; schema:isPartOf <https://fr.wikipedia.org/> . }
-  SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". }
+  OPTIONAL { ?article schema:about ?item ; schema:isPartOf <https://{{LANG}}.wikipedia.org/> . }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "{{LANG}},en". }
 } GROUP BY ?item ?itemLabel ?itemDescription
 HAVING (BOUND(?wp) || YEAR(MIN(?d)) < 1900)
 LIMIT 500`;
