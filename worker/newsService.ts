@@ -1,5 +1,5 @@
 import type { City } from "../src/shared/cities";
-import type { PlacesCollection } from "./features";
+import { parseCoordinates, type PlacesCollection, type WikidataRow } from "./features";
 import {
   articleExcerpt,
   extractLocation,
@@ -74,6 +74,8 @@ const DAY_SECONDS = 24 * 60 * 60;
 const NEWS_DATA_VERSION = 2;
 const NEWS_USER_AGENT =
   "Mozilla/5.0 (compatible; CityStoriesMap/0.1; +https://github.com/Meteliza/city-stories-map)";
+const WIKIDATA_USER_AGENT =
+  "CityStoriesMap/0.1 (https://github.com/Meteliza/city-stories-map; qmuooo@gmail.com)";
 let nominatimLastRequestAt = 0;
 let nominatimRequestQueue = Promise.resolve();
 
@@ -91,28 +93,77 @@ function newsKey(city: City): string {
   return `news:${city.id}`;
 }
 
-async function getCommunes(
+export async function getCommunes(
   city: City,
   kv: KVNamespace,
 ): Promise<CommuneGazetteerEntry[]> {
-  const key = `communes:${city.departmentCode}`;
+  const source = city.gazetteer;
+  const key =
+    source.source === "fr-geo-api"
+      ? `communes:${source.departmentCode}`
+      : `communes:wikidata:${city.id}`;
   const cached = await kv.get<CommuneGazetteerEntry[]>(key, "json");
   if (cached) return cached;
 
-  const endpoint = new URL(
-    `https://geo.api.gouv.fr/departements/${encodeURIComponent(city.departmentCode)}/communes`,
-  );
-  endpoint.searchParams.set("fields", "nom,code,centre,population");
-  const response = await fetch(endpoint);
-  if (!response.ok) throw new Error(`Geo API returned HTTP ${response.status}`);
-  const raw = (await response.json()) as CommuneGazetteerEntry[];
-  const communes = raw.filter(
-    (commune) =>
-      commune.nom &&
-      commune.code &&
-      Array.isArray(commune.centre?.coordinates) &&
-      commune.centre.coordinates.length === 2,
-  );
+  let communes: CommuneGazetteerEntry[];
+  if (source.source === "fr-geo-api") {
+    const endpoint = new URL(
+      `https://geo.api.gouv.fr/departements/${encodeURIComponent(source.departmentCode)}/communes`,
+    );
+    endpoint.searchParams.set("fields", "nom,code,centre,population");
+    const response = await fetch(endpoint);
+    if (!response.ok) throw new Error(`Geo API returned HTTP ${response.status}`);
+    const raw = (await response.json()) as CommuneGazetteerEntry[];
+    communes = raw.filter(
+      (commune) =>
+        commune.nom &&
+        commune.code &&
+        Array.isArray(commune.centre?.coordinates) &&
+        commune.centre.coordinates.length === 2,
+    );
+  } else {
+    const sparql = `SELECT ?item ?itemLabel (SAMPLE(?coord) AS ?c) (MAX(?pop) AS ?population) WHERE {
+  SERVICE wikibase:around { ?item wdt:P625 ?coord . bd:serviceParam wikibase:center "Point(${city.center.lon} ${city.center.lat})"^^geo:wktLiteral . bd:serviceParam wikibase:radius "${city.newsRadiusKm * 2}" . }
+  ?item wdt:P1082 ?pop . FILTER(?pop >= 1000)
+  ?item wdt:P31/wdt:P279* wd:Q486972 .
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "${city.lang},en". }
+} GROUP BY ?item ?itemLabel`;
+    const endpoint = new URL("https://query.wikidata.org/sparql");
+    endpoint.searchParams.set("query", sparql);
+    endpoint.searchParams.set("format", "json");
+    const response = await fetch(endpoint, {
+      headers: {
+        Accept: "application/sparql-results+json",
+        "User-Agent": WIKIDATA_USER_AGENT,
+      },
+    });
+    if (!response.ok) throw new Error(`Wikidata returned HTTP ${response.status}`);
+    const body = (await response.json()) as { results?: { bindings?: WikidataRow[] } };
+    communes = (body.results?.bindings ?? []).flatMap((row) => {
+      const code = row.item?.value?.match(/Q\d+$/u)?.[0];
+      const nom = row.itemLabel?.value?.trim();
+      const coordinates = parseCoordinates(row.c?.value);
+      const population = Number(row.population?.value);
+      if (
+        !code ||
+        !nom ||
+        nom === code ||
+        !coordinates ||
+        !Number.isFinite(population) ||
+        population < 1000
+      ) {
+        return [];
+      }
+      return [
+        {
+          nom,
+          code,
+          centre: { type: "Point", coordinates },
+          population,
+        },
+      ];
+    });
+  }
   await kv.put(key, JSON.stringify(communes), { expirationTtl: 30 * DAY_SECONDS });
   return communes;
 }
@@ -183,16 +234,21 @@ function makeNominatimGeocoder(
   baseUrl: string,
   minIntervalMsOption: string | undefined,
   maxLookupsOption: string | undefined,
-): (name: string, commune?: string) => Promise<PlaceGeocodeResult | undefined> {
+): (
+  name: string,
+  commune?: string,
+  options?: { highwayOnly?: boolean },
+) => Promise<PlaceGeocodeResult | undefined> {
   const requests = new Map<string, Promise<PlaceGeocodeResult | undefined>>();
   const minIntervalMs = positiveInteger(minIntervalMsOption, 15_000);
   const maxLookups = positiveInteger(maxLookupsOption, 10);
   let callCount = 0;
 
-  return (name, commune) => {
+  return (name, commune, options) => {
+    const highwayOnly = options?.highwayOnly === true;
     const normalizedName = normalizePlaceName(name);
     const normalizedCommune = commune ? normalizePlaceName(commune) : "";
-    const key = `nominatim:${normalizedName}${normalizedCommune ? `, ${normalizedCommune}` : ""}`;
+    const key = `nominatim:${normalizedName}${normalizedCommune ? `, ${normalizedCommune}` : ""}${highwayOnly ? ":highway" : ""}`;
     const pending = requests.get(key);
     if (pending) return pending;
 
@@ -225,10 +281,10 @@ function makeNominatimGeocoder(
       const endpoint = new URL(`${baseUrl.replace(/\/+$/u, "")}/search`);
       endpoint.searchParams.set("q", commune ? `${name}, ${commune}` : name);
       endpoint.searchParams.set("format", "jsonv2");
-      endpoint.searchParams.set("limit", "1");
+      endpoint.searchParams.set("limit", highwayOnly ? "5" : "1");
       endpoint.searchParams.set("viewbox", viewbox);
       endpoint.searchParams.set("bounded", "1");
-      endpoint.searchParams.set("countrycodes", "fr");
+      endpoint.searchParams.set("countrycodes", city.countryCode);
       if (commune) endpoint.searchParams.set("addressdetails", "1");
 
       try {
@@ -237,7 +293,11 @@ function makeNominatimGeocoder(
         });
         if (!response.ok) return undefined;
         const results = (await response.json()) as unknown[];
-        const result = parseNominatimResult(results[0], commune) ?? null;
+        const result = highwayOnly
+          ? results
+              .map((candidate) => parseNominatimResult(candidate, commune))
+              .find((candidate) => candidate?.category === "highway") ?? null
+          : parseNominatimResult(results[0], commune) ?? null;
         await kv.put(key, JSON.stringify({ result }), {
           expirationTtl: 30 * DAY_SECONDS,
         });
@@ -271,6 +331,7 @@ async function fetchArticleEntities(
   item: RssItem,
   nlpUrl: string,
   linkHosts: string[],
+  lang: string,
 ): Promise<string[]> {
   try {
     let articleUrl = new URL(item.link);
@@ -302,7 +363,7 @@ async function fetchArticleEntities(
     const response = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: `${item.title}. ${excerpt}` }),
+      body: JSON.stringify({ text: `${item.title}. ${excerpt}`, lang }),
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) return [];
@@ -371,16 +432,30 @@ export async function refreshNews(
       lat: feature.geometry.coordinates[1],
     })),
   };
-  const geocode = makeGeocoder(city, kv);
-  const geocodePlace = options.nlpUrl
-    ? makeNominatimGeocoder(
+  const geocodePlace =
+    options.nlpUrl || city.countryCode !== "fr"
+      ? makeNominatimGeocoder(
         city,
         kv,
         options.nominatimUrl ?? "https://nominatim.openstreetmap.org",
         options.nominatimMinIntervalMs,
         options.nominatimMaxLookups,
       )
-    : undefined;
+      : undefined;
+  const geocode: Geocode =
+    city.countryCode === "fr"
+      ? makeGeocoder(city, kv)
+      : async (candidate, commune) => {
+          const result = await geocodePlace?.(candidate, commune, { highwayOnly: true });
+          if (!result || result.category !== "highway") return undefined;
+          return {
+            lat: result.lat,
+            lon: result.lon,
+            score: 1,
+            postcode: "",
+            ...(result.name ? { name: result.name } : {}),
+          };
+        };
   const items = new Map<string, StoredNewsItem>(
     (storedValue?.items ?? []).map((item) => [item.id, item]),
   );
@@ -434,7 +509,7 @@ export async function refreshNews(
         const existing = items.get(id);
         const entities =
           options.nlpUrl && !existing
-            ? await fetchArticleEntities(item, options.nlpUrl, feed.linkHosts)
+            ? await fetchArticleEntities(item, options.nlpUrl, feed.linkHosts, city.lang)
             : existing?.entities;
         const location = await extractLocation(
           item,

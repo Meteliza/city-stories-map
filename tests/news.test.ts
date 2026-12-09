@@ -60,6 +60,10 @@ function bloisGazetteers(
   return { city: cities.blois, communes, landmarks: [] };
 }
 
+function berlinGazetteers(landmarks: LocationGazetteers["landmarks"]): LocationGazetteers {
+  return { city: cities.berlin, communes: [], landmarks };
+}
+
 function item(title: string, link = "https://example.test/article"): RssItem {
   return { title, link, pubDate: "2025-01-01T12:00:00.000Z", description: "" };
 }
@@ -482,6 +486,48 @@ describe("news location extraction", () => {
     ).toBeUndefined();
   });
 
+  it("matches expected communes in Nominatim district address fields", () => {
+    expect(
+      parseNominatimResult(
+        {
+          lat: "52.5",
+          lon: "13.4",
+          category: "highway",
+          address: { city: "Berlin", suburb: "Kreuzberg" },
+        },
+        "Kreuzberg",
+      ),
+    ).toMatchObject({ lat: 52.5, lon: 13.4, category: "highway" });
+
+    expect(
+      parseNominatimResult(
+        {
+          lat: "52.5",
+          lon: "13.4",
+          category: "highway",
+          address: { city: "Berlin", suburb: "Neukölln" },
+        },
+        "Kreuzberg",
+      ),
+    ).toBeUndefined();
+  });
+
+  it("keeps the optional Nominatim result name", () => {
+    expect(
+      parseNominatimResult({
+        lat: "52.52",
+        lon: "13.42",
+        category: "highway",
+        name: "Karl-Marx-Allee",
+      }),
+    ).toEqual({
+      lat: 52.52,
+      lon: 13.42,
+      category: "highway",
+      name: "Karl-Marx-Allee",
+    });
+  });
+
   it("rejects a BAN result outside department 45 and falls through", async () => {
     const result = await extractLocation(
       item("La rue Édouard Vaillant à Tours"),
@@ -509,6 +555,30 @@ describe("news location extraction", () => {
     expect(result).toMatchObject({
       name: "statue équestre de Jeanne d'Arc",
       lat: 47.91,
+      precision: "landmark",
+    });
+  });
+
+  it("does not match an article-led German landmark against a lowercase phrase", async () => {
+    const result = await extractLocation(
+      item("Polizei bittet um Hinweise aus der Bevölkerung"),
+      berlinGazetteers([{ title: "Der Bevölkerung", lat: 52.5189, lon: 13.3761 }]),
+    );
+
+    expect(result).toBeUndefined();
+  });
+
+  it("keeps case-insensitive French landmark matching for lowercase articles", async () => {
+    const city = { ...cities.orleans, newsLandmarks: [] };
+    const result = await extractLocation(
+      item("Une activité dans le quartier de la Source"),
+      { city, communes: [], landmarks: [{ title: "La Source", lat: 47.9, lon: 1.9 }] },
+    );
+
+    expect(result).toMatchObject({
+      name: "La Source",
+      lat: 47.9,
+      lon: 1.9,
       precision: "landmark",
     });
   });

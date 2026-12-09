@@ -1,5 +1,6 @@
 import type { City } from "../src/shared/cities";
 import { distanceKm } from "./events";
+import { languageRules, type LanguageRules } from "./languages";
 
 export type LocationPrecision = "street" | "landmark" | "commune";
 
@@ -58,6 +59,7 @@ export interface NominatimPlaceResult {
   lat: number;
   lon: number;
   category: string;
+  name?: string;
 }
 
 export interface LocationGazetteers {
@@ -223,6 +225,7 @@ interface NominatimSearchResult {
   lat?: unknown;
   lon?: unknown;
   category?: unknown;
+  name?: unknown;
   boundingbox?: unknown;
   address?: unknown;
 }
@@ -258,7 +261,15 @@ export function parseNominatimResult(
   if (expectedCommune) {
     if (!candidate.address || typeof candidate.address !== "object") return undefined;
     const address = candidate.address as Record<string, unknown>;
-    const matchesCommune = ["city", "town", "village", "municipality"].some(
+    const matchesCommune = [
+      "city",
+      "town",
+      "village",
+      "municipality",
+      "suburb",
+      "city_district",
+      "borough",
+    ].some(
       (key) =>
         typeof address[key] === "string" &&
         normalizeInsensitive(address[key]) === normalizeInsensitive(expectedCommune),
@@ -266,7 +277,12 @@ export function parseNominatimResult(
     if (!matchesCommune) return undefined;
   }
 
-  return { lat, lon, category: candidate.category };
+  return {
+    lat,
+    lon,
+    category: candidate.category,
+    ...(typeof candidate.name === "string" ? { name: candidate.name } : {}),
+  };
 }
 
 function hasWholeWord(text: string, word: string, caseSensitive: boolean): boolean {
@@ -277,76 +293,11 @@ function hasWholeWord(text: string, word: string, caseSensitive: boolean): boole
   return expression.test(source);
 }
 
-const PLACE_TYPE_WORDS = [
-  "rue",
-  "avenue",
-  "boulevard",
-  "bd",
-  "place",
-  "quai",
-  "allee",
-  "chemin",
-  "route",
-  "impasse",
-  "pont",
-  "stade",
-  "theatre",
-  "salle",
-  "parc",
-  "jardin",
-  "gare",
-  "lycee",
-  "college",
-  "ecole",
-  "universite",
-  "eglise",
-  "cathedrale",
-  "basilique",
-  "musee",
-  "hopital",
-  "clinique",
-  "quartier",
-  "faubourg",
-  "complexe",
-  "gymnase",
-  "piscine",
-  "mediatheque",
-  "chateau",
-  "abbaye",
-  "halle",
-  "marche",
-  "zenith",
-  "campus",
-  "zac",
-  "etang",
-  "ile",
-  "foret",
-];
-const PLACE_TYPE_PATTERN = new RegExp(
-  `(^|[^\\p{L}\\p{N}])(?:${PLACE_TYPE_WORDS.join("|")})(?=$|[^\\p{L}\\p{N}])`,
-  "u",
-);
-const PLACE_FUNCTION_WORDS = new Set([
-  ...PLACE_TYPE_WORDS,
-  "de",
-  "du",
-  "des",
-  "la",
-  "le",
-  "les",
-  "l",
-  "d",
-  "au",
-  "aux",
-  "et",
-  "en",
-  "sur",
-]);
-
 export function placeEntityCandidates(
   entities: string[],
   communes: string[],
   stopwords: string[] = [],
+  rules: LanguageRules = languageRules("fr"),
 ): { kind: "place" | "commune"; name: string }[] {
   const seen = new Set<string>();
   const candidates: { kind: "place" | "commune"; name: string }[] = [];
@@ -360,11 +311,8 @@ export function placeEntityCandidates(
     const normalized = normalizeInsensitive(name);
     if (seen.has(normalized) || normalizedStopwords.has(normalized)) continue;
     seen.add(normalized);
-    if (PLACE_TYPE_PATTERN.test(normalized)) {
-      const tokens = normalized.match(/[\p{L}\p{N}]+/gu) ?? [];
-      if (tokens.some((token) => !PLACE_FUNCTION_WORDS.has(token))) {
-        candidates.push({ kind: "place", name });
-      }
+    if (rules.isPlaceEntity(normalized)) {
+      candidates.push({ kind: "place", name });
     } else if (communeNames.has(normalized)) {
       candidates.push({ kind: "commune", name });
     }
@@ -476,16 +424,14 @@ function matchingArticleCommunes(
   gazetteers: LocationGazetteers,
 ): CommuneGazetteerEntry[] {
   const text = `${item.title} ${item.description}`;
-  const communes = gazetteers.communes.filter((commune) =>
-    commune.code.startsWith(gazetteers.city.departmentCode),
-  );
+  const communes = [...gazetteers.communes];
   const cityCommune =
     communes.find(
       (commune) => normalizeInsensitive(commune.nom) === normalizeInsensitive(gazetteers.city.name),
     ) ??
     ({
       nom: gazetteers.city.name,
-      code: `${gazetteers.city.departmentCode}-city`,
+      code: `${gazetteers.city.id}-city`,
       centre: {
         type: "Point",
         coordinates: [gazetteers.city.center.lon, gazetteers.city.center.lat],
@@ -531,23 +477,6 @@ export function hasOnlyOutOfRadiusCommunes(
   return matches.length > 0 && !matches.some((commune) => communeIsWithinNewsRadius(commune, gazetteers));
 }
 
-function streetCandidate(text: string): string | undefined {
-  const keywords =
-    /(^|[^\p{L}\p{N}])(rue|place|quai|avenue|boulevard|faubourg|allée|pont|parc|square|quartier|mail)(?=$|[^\p{L}\p{N}])/giu;
-  const connector = /^\s*(?:(?:de\s+la|de\s+l[’']|du|des|de|d[’'])\s*)?/iu;
-  const capitalizedName =
-    /^[\p{Lu}][\p{L}\p{M}'’\-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’\-]*){0,4}/u;
-
-  for (const match of text.matchAll(keywords)) {
-    const keyword = match[2];
-    const tail = text.slice((match.index ?? 0) + match[0].length);
-    const article = tail.match(connector)?.[0] ?? "";
-    const name = tail.slice(article.length).match(capitalizedName)?.[0];
-    if (name) return `${keyword}${article}${name}`.trim();
-  }
-  return undefined;
-}
-
 export async function extractLocation(
   item: RssItem,
   gazetteers: LocationGazetteers,
@@ -561,6 +490,7 @@ export async function extractLocation(
   },
 ): Promise<{ name: string; lat: number; lon: number; precision: LocationPrecision } | undefined> {
   const text = `${item.title} ${item.description}`;
+  const rules = languageRules(gazetteers.city.lang);
   const articleCommunes = extra ? matchingArticleCommunes(item, gazetteers) : [];
   const localArticleCommunes = articleCommunes.filter((commune) =>
     communeIsWithinNewsRadius(commune, gazetteers),
@@ -580,6 +510,7 @@ export async function extractLocation(
         extra.entities ?? [],
         entityCommuneNames,
         gazetteers.city.landmarkStopwords,
+        rules,
       )
     : [];
   const entityCommunes = entityCandidates
@@ -597,7 +528,7 @@ export async function extractLocation(
   const scopeCommune =
     localArticleCommunes[0] ?? firstLocalEntityCommune ?? firstEntityCommune;
   const communeMatches = matchingCommunes(item, gazetteers);
-  const street = streetCandidate(text);
+  const street = rules.streetCandidate(text);
   if (street) {
     const communeHint = communeMatches[0]?.nom ?? gazetteers.city.name;
     const result = await geocode(street, communeHint);
@@ -606,7 +537,8 @@ export async function extractLocation(
       result &&
       streetName &&
       hasWholeWord(text, streetName, false) &&
-      result.postcode.startsWith(gazetteers.city.departmentCode) &&
+      (gazetteers.city.gazetteer.source !== "fr-geo-api" ||
+        result.postcode.startsWith(gazetteers.city.gazetteer.departmentCode)) &&
       result.score >= 0.5 &&
       distanceKm(gazetteers.city.center, { lat: result.lat, lon: result.lon }) <=
         gazetteers.city.newsRadiusKm
@@ -687,7 +619,9 @@ export async function extractLocation(
         !stopwords.has(normalizeInsensitive(landmark.title)),
     )
     .sort((first, second) => Array.from(second.title).length - Array.from(first.title).length);
-  const landmark = landmarks.find((candidate) => hasWholeWord(text, candidate.title, false));
+  const landmark = landmarks.find((candidate) =>
+    hasWholeWord(text, candidate.title, rules.landmarkCaseSensitive(candidate.title)),
+  );
   if (landmark) {
     return {
       name: landmark.title,
@@ -719,6 +653,7 @@ export async function extractLocation(
       extra.entities ?? [],
       communeNames,
       gazetteers.city.landmarkStopwords,
+      rules,
     )
       .filter((candidate) => candidate.kind === "commune")
       .map((candidate) =>

@@ -148,10 +148,10 @@ export function wikidataEventsToFeatures(rows: WikidataRow[], city: City): Place
   return features;
 }
 
-export function curatedEventsToFeatures(events: CuratedEvent[]): PlaceFeature[] {
+export function curatedEventsToFeatures(events: CuratedEvent[], lang = "fr"): PlaceFeature[] {
   return events.map((event) => {
     const wikipediaUrl = event.wikipediaTitle
-      ? `https://fr.wikipedia.org/wiki/${encodeURIComponent(event.wikipediaTitle.replaceAll(" ", "_"))}`
+      ? `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(event.wikipediaTitle.replaceAll(" ", "_"))}`
       : undefined;
     return {
       type: "Feature",
