@@ -14,6 +14,8 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
       PGDATABASE: city_stories
       PORT: ${PORT:-8080}
+      CITIES: ${CITIES:-}
+      DEFAULT_CITY: ${DEFAULT_CITY:-}
       NLP_URL: ${NLP_URL:-http://nlp:8000}
       NOMINATIM_URL: ${NOMINATIM_URL:-https://nominatim.openstreetmap.org}
       NOMINATIM_MIN_INTERVAL_MS: ${NOMINATIM_MIN_INTERVAL_MS:-15000}
@@ -39,8 +41,13 @@ services:
       retries: 12
 
   nlp:
-    build: ./nlp
+    build:
+      context: ./nlp
+      args:
+        SPACY_MODELS: ${SPACY_MODELS:-fr_core_news_lg}
     restart: unless-stopped
+    environment:
+      SPACY_MODELS: ${SPACY_MODELS:-fr_core_news_lg}
     healthcheck:
       test:
         [

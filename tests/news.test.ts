@@ -33,12 +33,35 @@ const saintJeanDeBrayeCommune: CommuneGazetteerEntry = {
   code: "45284",
   centre: { type: "Point", coordinates: [1.9695, 47.9216] },
 };
+const bloisCommune: CommuneGazetteerEntry = {
+  nom: "Blois",
+  code: "41018",
+  centre: {
+    type: "Point",
+    coordinates: [cities.blois.center.lon, cities.blois.center.lat],
+  },
+};
+const lanceCommune: CommuneGazetteerEntry = {
+  nom: "Lancé",
+  code: "41113",
+  centre: { type: "Point", coordinates: [1.0678, 47.6863] },
+};
 
 function gazetteers(
   communes: CommuneGazetteerEntry[] = [orleansCommune, olivetCommune],
   landmarks: LocationGazetteers["landmarks"] = [],
 ): LocationGazetteers {
   return { city: cities.orleans, communes, landmarks };
+}
+
+function bloisGazetteers(
+  communes: CommuneGazetteerEntry[] = [bloisCommune, lanceCommune],
+): LocationGazetteers {
+  return { city: cities.blois, communes, landmarks: [] };
+}
+
+function berlinGazetteers(landmarks: LocationGazetteers["landmarks"]): LocationGazetteers {
+  return { city: cities.berlin, communes: [], landmarks };
 }
 
 function item(title: string, link = "https://example.test/article"): RssItem {
@@ -62,6 +85,17 @@ describe("RSS parsing", () => {
         description: "Une école ouvre 🏫.",
       },
     ]);
+  });
+
+  it("decodes entity-escaped description HTML and non-breaking spaces", () => {
+    const result = parseRss(`<rss><channel><item>
+      <title>Local news</title>
+      <link>https://example.test/article</link>
+      <pubDate>Tue, 05 Nov 2024 06:00:00 GMT</pubDate>
+      <description>&lt;p&gt;à&amp;nbsp;Blois &amp;amp; Vienne&lt;/p&gt;</description>
+    </item></channel></rss>`);
+
+    expect(result[0]?.description).toBe("à Blois & Vienne");
   });
 
   it("limits RSS excerpts to 280 characters with an ellipsis", () => {
@@ -128,6 +162,53 @@ describe("article place extraction helpers", () => {
 });
 
 describe("news location extraction", () => {
+  it("does not match a person named Lance to the commune Lancé", async () => {
+    const story = {
+      ...item("Vos commerces et initiatives de novembre 2026"),
+      description: "Cette initiative, gérée par Maureen Lance, se déroule à Blois.",
+    };
+
+    const result = await extractLocation(story, bloisGazetteers());
+
+    expect(result).toMatchObject({ name: "Blois", precision: "commune" });
+  });
+
+  it("matches the accented commune name Lancé", async () => {
+    const result = await extractLocation(item("Une annonce à Lancé"), bloisGazetteers());
+
+    expect(result).toMatchObject({
+      name: "Lancé",
+      lat: 47.6863,
+      lon: 1.0678,
+      precision: "commune",
+    });
+  });
+
+  it("matches hyphenated commune names and apostrophe variants", async () => {
+    const names = [
+      { configured: "Saint-Jean-de-Braye", mentioned: "Saint-Jean-de-Braye" },
+      { configured: "Saint-Jean-de-la-Ruelle", mentioned: "Saint-Jean-de-la-Ruelle" },
+      { configured: "L'Île-Bouchard", mentioned: "L’Île-Bouchard" },
+    ];
+
+    for (const [index, name] of names.entries()) {
+      const commune: CommuneGazetteerEntry = {
+        nom: name.configured,
+        code: `4190${index}`,
+        centre: {
+          type: "Point",
+          coordinates: [cities.blois.center.lon, cities.blois.center.lat],
+        },
+      };
+      const result = await extractLocation(
+        item(`Une annonce à ${name.mentioned}`),
+        bloisGazetteers([bloisCommune, commune]),
+      );
+
+      expect(result?.name).toBe(name.configured);
+    }
+  });
+
   it("geocodes quartier Saint-Marceau street candidates", async () => {
     const candidates: string[] = [];
     const result = await extractLocation(
@@ -405,6 +486,48 @@ describe("news location extraction", () => {
     ).toBeUndefined();
   });
 
+  it("matches expected communes in Nominatim district address fields", () => {
+    expect(
+      parseNominatimResult(
+        {
+          lat: "52.5",
+          lon: "13.4",
+          category: "highway",
+          address: { city: "Berlin", suburb: "Kreuzberg" },
+        },
+        "Kreuzberg",
+      ),
+    ).toMatchObject({ lat: 52.5, lon: 13.4, category: "highway" });
+
+    expect(
+      parseNominatimResult(
+        {
+          lat: "52.5",
+          lon: "13.4",
+          category: "highway",
+          address: { city: "Berlin", suburb: "Neukölln" },
+        },
+        "Kreuzberg",
+      ),
+    ).toBeUndefined();
+  });
+
+  it("keeps the optional Nominatim result name", () => {
+    expect(
+      parseNominatimResult({
+        lat: "52.52",
+        lon: "13.42",
+        category: "highway",
+        name: "Karl-Marx-Allee",
+      }),
+    ).toEqual({
+      lat: 52.52,
+      lon: 13.42,
+      category: "highway",
+      name: "Karl-Marx-Allee",
+    });
+  });
+
   it("rejects a BAN result outside department 45 and falls through", async () => {
     const result = await extractLocation(
       item("La rue Édouard Vaillant à Tours"),
@@ -432,6 +555,30 @@ describe("news location extraction", () => {
     expect(result).toMatchObject({
       name: "statue équestre de Jeanne d'Arc",
       lat: 47.91,
+      precision: "landmark",
+    });
+  });
+
+  it("does not match an article-led German landmark against a lowercase phrase", async () => {
+    const result = await extractLocation(
+      item("Polizei bittet um Hinweise aus der Bevölkerung"),
+      berlinGazetteers([{ title: "Der Bevölkerung", lat: 52.5189, lon: 13.3761 }]),
+    );
+
+    expect(result).toBeUndefined();
+  });
+
+  it("keeps case-insensitive French landmark matching for lowercase articles", async () => {
+    const city = { ...cities.orleans, newsLandmarks: [] };
+    const result = await extractLocation(
+      item("Une activité dans le quartier de la Source"),
+      { city, communes: [], landmarks: [{ title: "La Source", lat: 47.9, lon: 1.9 }] },
+    );
+
+    expect(result).toMatchObject({
+      name: "La Source",
+      lat: 47.9,
+      lon: 1.9,
       precision: "landmark",
     });
   });

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cities, type City } from "../src/shared/cities";
 import { stableNewsId, type NewsFeature } from "../worker/news";
-import { refreshNews } from "../worker/newsService";
+import { getCommunes, refreshNews } from "../worker/newsService";
 import type { NewsArchive } from "../worker/newsArchive";
 
 declare global {
@@ -39,10 +39,10 @@ function testCity(): City {
   };
 }
 
-function rss(title: string, published: string): string {
+function rss(title: string, published: string, link = storyUrl): string {
   return `<rss><channel><item>
     <title>${title}</title>
-    <link>${storyUrl}</link>
+    <link>${link}</link>
     <pubDate>${published}</pubDate>
     <description>Local news article</description>
   </item></channel></rss>`;
@@ -55,12 +55,24 @@ function requestUrl(input: RequestInfo | URL): URL {
 function stubFetch(
   title: string,
   published: string,
-  options: { articleRedirects?: Record<string, string>; nlpEntities?: string[] } = {},
+  options: {
+    articleRedirects?: Record<string, string>;
+    nlpEntities?: string[];
+    redirectedFeedUrl?: string;
+  } = {},
 ) {
   const fetchStub = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
     const url = requestUrl(input);
-    if (url.hostname === "feed.test") {
-      return new Response(rss(title, published), { status: 200 });
+    if (url.hostname === "feed.test" || url.hostname === "good-feed.test") {
+      const link = url.hostname === "good-feed.test" ? "https://example.test/story-2" : storyUrl;
+      const response = new Response(rss(title, published, link), { status: 200 });
+      if (url.hostname === "feed.test" && options.redirectedFeedUrl) {
+        Object.defineProperties(response, {
+          redirected: { value: true },
+          url: { value: options.redirectedFeedUrl },
+        });
+      }
+      return response;
     }
     if (url.hostname === "geo.api.gouv.fr") {
       return new Response(JSON.stringify(communes), { status: 200 });
@@ -138,6 +150,250 @@ function makeArchive() {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("refreshNews feed redirects", () => {
+  it("skips feeds redirected to another path without breaking other feeds", async () => {
+    const fetchStub = stubFetch("Actualités à Orléans", "Fri, 03 Jan 2025 12:00:00 GMT", {
+      redirectedFeedUrl: "https://feed.test/actu/rss",
+    });
+    const city = {
+      ...testCity(),
+      newsFeeds: [
+        ...testCity().newsFeeds,
+        {
+          id: "good",
+          name: "Healthy feed",
+          url: "https://good-feed.test/rss",
+          linkHosts: ["example.test"],
+        },
+      ],
+    };
+    const kv = makeKv();
+
+    const collection = await refreshNews(
+      city,
+      kv as unknown as KVNamespace,
+      async () => ({ type: "FeatureCollection", features: [] }),
+      {},
+      new Date("2025-01-03T12:00:00.000Z"),
+    );
+
+    expect(collection.features).toHaveLength(1);
+    expect(collection.features[0].properties).toMatchObject({
+      title: "Actualités à Orléans",
+      url: "https://example.test/story-2",
+      source: "Healthy feed",
+    });
+    expect(fetchStub.mock.calls.some(([input]) => requestUrl(input).hostname === "good-feed.test"))
+      .toBe(true);
+  });
+});
+
+describe("Wikidata commune loading", () => {
+  it("parses QIDs, labels, populations, and WKT coordinates", async () => {
+    const fetchStub = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = requestUrl(input);
+      expect(url.hostname).toBe("query.wikidata.org");
+      return new Response(
+        JSON.stringify({
+          results: {
+            bindings: [
+              {
+                item: { value: "http://www.wikidata.org/entity/Q123" },
+                itemLabel: { value: "Friedrichshain" },
+                c: { value: "Point(13.45 52.515)" },
+                population: { value: "125000" },
+              },
+              {
+                item: { value: "http://www.wikidata.org/entity/Q999" },
+                itemLabel: { value: "Q999" },
+                c: { value: "Point(13.4 52.5)" },
+                population: { value: "1000" },
+              },
+            ],
+          },
+        }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchStub);
+    const kv = makeKv();
+
+    const entries = await getCommunes(cities.berlin, kv as unknown as KVNamespace);
+
+    expect(entries).toEqual([
+      {
+        nom: "Friedrichshain",
+        code: "Q123",
+        centre: { type: "Point", coordinates: [13.45, 52.515] },
+        population: 125000,
+      },
+    ]);
+    expect(kv.values.get("communes:wikidata:berlin")).toEqual(entries);
+    const endpoint = requestUrl(fetchStub.mock.calls[0]![0]);
+    expect(endpoint.searchParams.get("query")).toContain('Point(13.405 52.52)');
+    expect(endpoint.searchParams.get("query")).toContain('radius "60"');
+    expect(endpoint.searchParams.get("query")).toContain('"de,en"');
+    expect(fetchStub.mock.calls[0]?.[1]?.headers).toMatchObject({
+      "User-Agent": expect.stringContaining("CityStoriesMap"),
+    });
+  });
+});
+
+describe("non-French Nominatim street geocoding", () => {
+  it("uses the city's country code and geocodes streets without NLP", async () => {
+    const city = {
+      ...cities.berlin,
+      newsFeeds: [
+        {
+          id: "test",
+          name: "Berlin test feed",
+          url: "https://feed.test/rss",
+          linkHosts: ["example.test"],
+        },
+      ],
+    };
+    const requests: URL[] = [];
+    const fetchStub = vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      requests.push(url);
+      if (url.hostname === "query.wikidata.org") {
+        return new Response(JSON.stringify({ results: { bindings: [] } }));
+      }
+      if (url.hostname === "feed.test") {
+        return new Response(
+          rss("Sperrung der Friedrichstraße", "Fri, 03 Jan 2025 12:00:00 GMT"),
+        );
+      }
+      if (url.hostname === "nominatim.test") {
+        return new Response(
+          JSON.stringify([
+            {
+              lat: "52.51",
+              lon: "13.4",
+              category: "tourism",
+              name: "Landmark",
+              address: { city: "Berlin" },
+            },
+            {
+              lat: "52.52",
+              lon: "13.42",
+              category: "highway",
+              name: "Friedrichstraße",
+              address: { city: "Berlin" },
+            },
+          ]),
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchStub);
+    const kv = makeKv();
+
+    const collection = await refreshNews(
+      city,
+      kv as unknown as KVNamespace,
+      async () => ({ type: "FeatureCollection", features: [] }),
+      { nominatimUrl: "https://nominatim.test", nominatimMinIntervalMs: "1" },
+      new Date("2025-01-03T12:00:00.000Z"),
+    );
+
+    expect(collection.features[0]?.properties).toMatchObject({
+      locationName: "Friedrichstraße",
+      precision: "street",
+    });
+    expect(collection.features[0]?.geometry.coordinates).toEqual([13.42, 52.52]);
+    const nominatimUrl = requests.find((url) => url.hostname === "nominatim.test");
+    expect(nominatimUrl?.searchParams.get("countrycodes")).toBe("de");
+    expect(nominatimUrl?.searchParams.get("limit")).toBe("5");
+    expect([...kv.values.keys()].some((key) => key.endsWith(":highway"))).toBe(true);
+    expect(fetchStub.mock.calls.find(([input]) => requestUrl(input).hostname === "feed.test"))
+      .toBeDefined();
+  });
+
+  it("does not use non-highway Nominatim results as street locations", async () => {
+    const city = {
+      ...cities.berlin,
+      newsFeeds: [
+        {
+          id: "test",
+          name: "Berlin test feed",
+          url: "https://feed.test/rss",
+          linkHosts: ["example.test"],
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.hostname === "query.wikidata.org") {
+          return new Response(JSON.stringify({ results: { bindings: [] } }));
+        }
+        if (url.hostname === "feed.test") {
+          return new Response(
+            rss("Sperrung der Friedrichstraße", "Fri, 03 Jan 2025 12:00:00 GMT"),
+          );
+        }
+        if (url.hostname === "nominatim.test") {
+          return new Response(
+            JSON.stringify([
+              {
+                lat: "52.52",
+                lon: "13.42",
+                category: "amenity",
+                name: "Friedrichstraße",
+                address: { city: "Berlin" },
+              },
+            ]),
+          );
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      }),
+    );
+
+    const collection = await refreshNews(
+      city,
+      makeKv() as unknown as KVNamespace,
+      async () => ({ type: "FeatureCollection", features: [] }),
+      { nominatimUrl: "https://nominatim.test", nominatimMinIntervalMs: "1" },
+      new Date("2025-01-03T12:00:00.000Z"),
+    );
+
+    expect(collection.features).toHaveLength(0);
+  });
+});
+
+describe("article NLP language", () => {
+  it("sends the city's language to the NLP service", async () => {
+    const fetchStub = stubFetch("Lokales aus Berlin", "Fri, 03 Jan 2025 12:00:00 GMT", {
+      nlpEntities: ["Friedrichshain"],
+    });
+    const city = {
+      ...cities.berlin,
+      newsFeeds: [
+        {
+          id: "test",
+          name: "Berlin test feed",
+          url: "https://feed.test/rss",
+          linkHosts: ["example.test"],
+        },
+      ],
+    };
+
+    await refreshNews(
+      city,
+      makeKv() as unknown as KVNamespace,
+      async () => ({ type: "FeatureCollection", features: [] }),
+      { nlpUrl: "https://nlp.test", nominatimMinIntervalMs: "1" },
+      new Date("2025-01-03T12:00:00.000Z"),
+    );
+
+    const request = fetchStub.mock.calls.find(
+      ([input]) => requestUrl(input).hostname === "nlp.test",
+    );
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ lang: "de" });
+  });
 });
 
 describe("refreshNews archive synchronization", () => {
