@@ -34,6 +34,9 @@ describe("historical event features", () => {
   it("bounds event subclass paths and excludes recurring event editions", () => {
     expect(eventsQuery).not.toContain("wdt:P279*");
     expect(eventsQuery).toContain("wd:Q27968055");
+    expect(eventsQuery).toContain(
+      "FILTER NOT EXISTS { VALUES ?excludedType { wd:Q3890208 wd:Q35823051 } ?item wdt:P31 ?excludedType . }",
+    );
   });
 
   it("drops events whose coordinates are outside the city radius", () => {

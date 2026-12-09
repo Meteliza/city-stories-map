@@ -5,6 +5,7 @@ export const eventsQuery = `SELECT ?item ?itemLabel ?itemDescription (MIN(?d) AS
   FILTER NOT EXISTS { ?item wdt:P31/wdt:P279?/wdt:P279?/wdt:P279? wd:Q2020153 . }
   FILTER NOT EXISTS { ?item wdt:P31/wdt:P279?/wdt:P279?/wdt:P279? wd:Q27020041 . }
   FILTER NOT EXISTS { ?item wdt:P31/wdt:P279?/wdt:P279?/wdt:P279? wd:Q27968055 . }
+  FILTER NOT EXISTS { VALUES ?excludedType { wd:Q3890208 wd:Q35823051 } ?item wdt:P31 ?excludedType . }
   OPTIONAL { ?item wdt:P625 ?c }
   OPTIONAL { ?item wdt:P276 ?loc . ?loc wdt:P625 ?lc . }
   OPTIONAL { ?article schema:about ?item ; schema:isPartOf <https://{{LANG}}.wikipedia.org/> . }
