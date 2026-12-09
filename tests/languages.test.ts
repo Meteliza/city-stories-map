@@ -36,6 +36,19 @@ function item(title: string): RssItem {
 describe("German language rules", () => {
   const rules = languageRules("de");
 
+  it.each("der die das den dem des ein eine einen einem einer eines".split(" "))(
+    "requires case-sensitive matching for German landmark titles beginning with %s",
+    (article) => {
+      expect(rules.landmarkCaseSensitive(`${article} Bevölkerung`)).toBe(true);
+    },
+  );
+
+  it("uses case-insensitive landmark matching for French and unsupported languages", () => {
+    expect(languageRules("fr").landmarkCaseSensitive("La Source")).toBe(false);
+    expect(languageRules("es").landmarkCaseSensitive("Der Bevölkerung")).toBe(false);
+    expect(rules.landmarkCaseSensitive("Brandenburger Tor")).toBe(false);
+  });
+
   it.each([
     ["Unfall an der Karl-Marx-Allee in Friedrichshain", "Karl-Marx-Allee"],
     ["Demo am Potsdamer Platz", "Potsdamer Platz"],

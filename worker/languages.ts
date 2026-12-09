@@ -1,6 +1,7 @@
 export interface LanguageRules {
   isPlaceEntity(normalized: string): boolean;
   streetCandidate(text: string): string | undefined;
+  landmarkCaseSensitive(title: string): boolean;
 }
 
 const FRENCH_PLACE_TYPE_WORDS = [
@@ -69,6 +70,7 @@ const FRENCH_PLACE_FUNCTION_WORDS = new Set([
   "sur",
 ]);
 const frenchRules: LanguageRules = {
+  landmarkCaseSensitive: () => false,
   isPlaceEntity(normalized) {
     if (!FRENCH_PLACE_TYPE_PATTERN.test(normalized)) return false;
     const tokens = normalized.match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -146,12 +148,19 @@ const GERMAN_FUNCTION_WORDS = new Set(
     .split(" ")
     .map((word) => word.toLocaleLowerCase("de")),
 );
+const GERMAN_LEADING_ARTICLES = new Set(
+  "der die das den dem des ein eine einen einem einer eines".split(" "),
+);
 const GERMAN_STREET_PATTERNS = [
   /(^|[^\p{L}\p{N}])((?:\p{Lu}[\p{Ll}ß]*-)+(?:Straße|Strasse|Platz|Allee|Damm|Weg|Ufer|Ring|Chaussee|Gasse|Brücke))(?=$|[^\p{L}\p{N}])/gu,
   /(^|[^\p{L}\p{N}-])(\p{Lu}[\p{Ll}ß]*(?:straße|strasse|platz|allee|damm|weg|ufer|ring|chaussee|gasse|brücke))(?=$|[^\p{L}\p{N}])/gu,
   /(^|[^\p{L}\p{N}])(\p{Lu}[\p{Ll}ß]+er\s+(?:Straße|Strasse|Platz|Allee|Damm|Weg|Ufer|Ring|Chaussee|Brücke))(?=$|[^\p{L}\p{N}])/gu,
 ];
 const germanRules: LanguageRules = {
+  landmarkCaseSensitive(title) {
+    const firstWord = title.split(/\s+/u)[0]?.toLocaleLowerCase("de");
+    return GERMAN_LEADING_ARTICLES.has(firstWord ?? "");
+  },
   isPlaceEntity(normalized) {
     const tokens =
       normalized
@@ -192,6 +201,7 @@ const germanRules: LanguageRules = {
 const unsupportedRules: LanguageRules = {
   isPlaceEntity: () => false,
   streetCandidate: () => undefined,
+  landmarkCaseSensitive: () => false,
 };
 
 export function languageRules(lang: string): LanguageRules {

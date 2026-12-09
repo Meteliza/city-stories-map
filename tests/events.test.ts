@@ -6,6 +6,7 @@ import {
   wikidataEventsToFeatures,
   type CuratedEvent,
 } from "../worker/events";
+import { eventsQuery } from "../worker/eventsQuery";
 import { rowsToFeatureCollection, type WikidataRow } from "../worker/features";
 
 function row(values: Record<string, string>): WikidataRow {
@@ -30,6 +31,11 @@ function curated(id: string, wikipediaTitle?: string): CuratedEvent {
 }
 
 describe("historical event features", () => {
+  it("bounds event subclass paths and excludes recurring event editions", () => {
+    expect(eventsQuery).not.toContain("wdt:P279*");
+    expect(eventsQuery).toContain("wd:Q27968055");
+  });
+
   it("drops events whose coordinates are outside the city radius", () => {
     const features = wikidataEventsToFeatures(
       [

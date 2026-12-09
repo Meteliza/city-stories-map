@@ -611,7 +611,9 @@ export async function extractLocation(
         !stopwords.has(normalizeInsensitive(landmark.title)),
     )
     .sort((first, second) => Array.from(second.title).length - Array.from(first.title).length);
-  const landmark = landmarks.find((candidate) => hasWholeWord(text, candidate.title, false));
+  const landmark = landmarks.find((candidate) =>
+    hasWholeWord(text, candidate.title, rules.landmarkCaseSensitive(candidate.title)),
+  );
   if (landmark) {
     return {
       name: landmark.title,
